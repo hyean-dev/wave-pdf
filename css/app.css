@@ -533,7 +533,9 @@ body.view-dark .tool { color: #b8c4cf; }
 kbd { font: 600 12px/1 ui-monospace, Consolas, monospace; padding: 4px 7px; border-radius: 6px; background: #eef2f6; border: 1px solid #d5dde6; border-bottom-width: 2px; color: var(--text); white-space: nowrap; }
 body.view-dark kbd { background: #262e36; border-color: #3a444e; }
 /* tablets: keep the zoom control clear of the tool options */
-@media (min-width: 641px) and (max-width: 1000px) { body.opts-open #zoomCtl { bottom: calc(var(--tb-space) + 150px); } }
+@media (min-width: 641px) and (max-width: 1000px) {
+  body.opts-open #toolOptions { left: 12px; transform: none; justify-content: flex-start; max-width: calc(100vw - 260px); }
+}
 
 /* ---------- print ---------- */
 .print-range { display: flex; flex-wrap: wrap; gap: 6px 16px; margin-top: 4px; }

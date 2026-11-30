@@ -15,7 +15,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.23.1';
+const APP_VERSION = '1.23.2';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -142,7 +142,7 @@ function renderToolOptions() {
     ['끔', '약', '강'].forEach((l, i) => stab.append(el('button', { class: `seg-btn ${(CFG.stab ?? 1) === i ? 'on' : ''}`, onclick: () => { CFG.stab = i; saveCfg(); renderToolOptions(); } }, l)));
     parts.push(el('div', { class: 'opt-slider' }, el('span', {}, '손떨림 보정'), stab));
   }
-  if (['pen', 'marker', 'shape', 'eraser'].includes(t) && isTouchDevice()) {
+  if (['pen', 'marker', 'shape', 'eraser', 'highlight', 'underline', 'strike'].includes(t) && isTouchDevice()) {
     const cb = el('input', { type: 'checkbox', checked: CFG.penOnly });
     cb.addEventListener('change', () => { CFG.penOnly = cb.checked; saveCfg(); });
     parts.push(el('label', { class: 'check' }, cb, ' 스타일러스로만 그리기 (손가락은 스크롤)'));

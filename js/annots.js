@@ -547,7 +547,7 @@ function onDown(e) {
   }
 
   if (!info) return;
-  if (tool !== 'hand' && e.pointerType === 'touch' && CFG.penOnly && ['pen', 'marker', 'shape', 'eraser'].includes(tool)) {
+  if (tool !== 'hand' && e.pointerType === 'touch' && CFG.penOnly && ['pen', 'marker', 'shape', 'eraser', 'highlight', 'underline', 'strike'].includes(tool)) {
     gesture = { id: e.pointerId, type: 'pan', last: [e.clientX, e.clientY] };
     return;
   }
