@@ -135,7 +135,8 @@ export function rgbToHex(c) {
 }
 
 export const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-export const isTouchDevice = () => matchMedia('(pointer: coarse)').matches;
+// any touch screen counts (a tablet used with a stylus can report a 'fine' primary pointer)
+export const isTouchDevice = () => matchMedia('(any-pointer: coarse)').matches || navigator.maxTouchPoints > 0;
 export const baseName = (n) => (n || 'document.pdf').replace(/\.pdf$/i, '');
 export const fmtDate = (s) => { try { const d = new Date(s); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; } catch { return ''; } };
 export const fmtSize = (b) => (b == null ? '' : b > 1048576 ? (b / 1048576).toFixed(1) + 'MB' : Math.max(1, Math.round(b / 1024)) + 'KB');

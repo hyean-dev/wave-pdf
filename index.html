@@ -13,6 +13,23 @@
 })();
 </script>
 
+<script>
+// Apps (APK/exe) load this site without the service worker, so the WebView's HTTP cache could keep serving
+// old files for minutes after an update. On a new version, re-download the app files once and reload.
+(function () {
+  if (!(window.Capacitor || window.__TAURI__) || location.hostname === 'tauri.localhost') return;
+  if (sessionStorage.getItem('waveFresh')) return;
+  fetch('sw.js', { cache: 'no-store' }).then(function (r) { return r.ok ? r.text() : Promise.reject(); }).then(function (t) {
+    var v = (t.match(/VERSION = '([^']+)'/) || [])[1];
+    if (!v || localStorage.getItem('waveLoadedVer') === v) return;
+    var core = (t.match(/CORE = \[([\s\S]*?)\];/) || [])[1] || '';
+    var files = (core.match(/'[^']+'/g) || []).map(function (q) { return q.slice(1, -1); }).filter(function (f) { return /^(js|css)\/|index\.html|^\.\/$/.test(f); });
+    return Promise.all(files.map(function (f) { return fetch(f, { cache: 'reload' }).catch(function () {}); })).then(function () {
+      localStorage.setItem('waveLoadedVer', v); sessionStorage.setItem('waveFresh', '1'); location.reload();
+    });
+  }).catch(function () {});
+})();
+</script>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
   <meta name="theme-color" content="#0f3b5f">
