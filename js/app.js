@@ -15,7 +15,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.23.3';
+const APP_VERSION = '1.23.4';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -1174,10 +1174,11 @@ $('#pageInd').onclick = async () => {
 };
 
 // ---------------- auto-hide bottom toolbar ----------------
+const DRAW_TOOLS = ['pen', 'marker', 'shape', 'eraser', 'highlight', 'underline', 'strike'];
 const autoHideOn = () => localStorage.getItem('autoHideToolbar') !== '0';
 let tbHidden = false, lastTop = 0;
 function setToolbarHidden(h) {
-  if (h && (!autoHideOn() || S.tool !== 'hand' || !S.pdfDoc || !$('#toolOptions').hidden)) h = false;
+  if (h && (!autoHideOn() || !S.pdfDoc)) h = false;
   if (h === tbHidden) return;
   tbHidden = h;
   document.body.classList.toggle('tb-hidden', h);
@@ -1193,7 +1194,8 @@ document.addEventListener('mousemove', (e) => { if (tbHidden && e.clientY > wind
   let down = null;
   container.addEventListener('pointerdown', (e) => { down = e.pointerType === 'touch' ? { x: e.clientX, y: e.clientY, t: Date.now() } : null; }, { passive: true });
   container.addEventListener('pointerup', (e) => {
-    if (!down || S.tool !== 'hand') return;
+    // a finger tap toggles the bars when the finger isn't drawing (move tool, or stylus-only drawing)
+    if (!down || !(S.tool === 'hand' || (CFG.penOnly && DRAW_TOOLS.includes(S.tool)))) return;
     const quick = Date.now() - down.t < 300 && Math.hypot(e.clientX - down.x, e.clientY - down.y) < 8;
     down = null;
     if (!quick || e.target.closest?.('.ann, .sel-box, .annotationLayer a, .annotationLayer input, .annotationLayer select, .annotationLayer textarea')) return;

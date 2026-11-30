@@ -431,8 +431,10 @@ body { --tb-space: calc(var(--tool-h) + var(--safe-b)); }
 body.tb-hidden, body:not(.has-doc) { --tb-space: 0px; }
 #toolbar { position: fixed; left: 0; right: 0; bottom: 0; transition: transform .22s ease; will-change: transform; }
 body.tb-hidden #toolbar { transform: translateY(100%); }
-#zoomCtl { bottom: calc(var(--tb-space) + 12px); transition: bottom .22s ease, right .2s; }
-#toolOptions { bottom: calc(var(--tb-space) + 10px); transition: bottom .22s ease; }
+/* the tool options (colors) and the page/zoom box hide together with the toolbar */
+body.tb-hidden #zoomCtl, body.tb-hidden #toolOptions { opacity: 0; translate: 0 24px; pointer-events: none; }
+#zoomCtl { bottom: calc(var(--tb-space) + 12px); transition: bottom .22s ease, right .2s, opacity .2s, translate .22s ease; }
+#toolOptions { bottom: calc(var(--tb-space) + 10px); transition: bottom .22s ease, opacity .2s, translate .22s ease; }
 #sidePanel, #aiPanel { bottom: var(--tb-space); transition: bottom .22s ease; }
 #toast { bottom: calc(var(--tb-space) + 70px); }
 
