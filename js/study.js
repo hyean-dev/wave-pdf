@@ -4,6 +4,9 @@ import { S, CFG, on } from './state.js';
 import { idbGet, idbSet } from './store.js';
 import * as VW from './viewer.js';
 
+// a harmless browser notice; keep older cached start-up error handlers from showing it as a crash
+window.addEventListener('error', (e) => { if (/ResizeObserver loop/.test(e.message || '')) { e.stopImmediatePropagation(); e.preventDefault(); } }, true);
+
 const LINE = 32;                       // ruled line spacing (css px)
 const COLORS = ['#1f2937', '#1d4ed8', '#dc2626'];
 let pane, scroller, sheet, ta, cv, ctx;
