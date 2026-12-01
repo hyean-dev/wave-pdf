@@ -16,7 +16,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.24.4';
+const APP_VERSION = '1.24.5';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -887,6 +887,8 @@ async function openSettings() {
         signed ? el('button', { class: 'btn small', onclick: (e) => { DR.signOut(); e.target.remove(); toast('로그아웃했어요'); } }, '로그아웃') : null)),
     el('div', { class: 'field' }, el('span', {}, '색 팔레트'),
       el('div', { class: 'row gap' }, el('button', { class: 'btn small', onclick: () => { resetPalette(); renderToolOptions(); toast('팔레트를 기본값으로 돌렸어요'); } }, '기본 색으로 되돌리기'))),
+    el('div', { class: 'field' }, el('span', {}, '문제 확인'),
+      el('div', { class: 'row gap' }, el('button', { class: 'btn small', onclick: () => { document.querySelector('.modal-btns button')?.click(); import('./diag.js').then((m) => m.inputDiag()); } }, '입력 진단 켜기'))),
     el('p', { class: 'muted small' }, `버전 ${APP_VERSION}`));
   const ok = await modal({ title: '설정', body, buttons: [{ label: '닫기', value: false }, { label: '저장', value: true, primary: true }] });
   if (!ok) return;
