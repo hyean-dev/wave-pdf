@@ -569,3 +569,45 @@ body.view-dark kbd { background: #262e36; border-color: #3a444e; }
 
 .eraser-ring { position: fixed; left: 0; top: 0; z-index: 30; pointer-events: none; border: 1.5px solid rgba(229,57,53,.8); border-radius: 50%; background: rgba(229,57,53,.06); }
 .eraser-ring[hidden] { display: none; }
+
+/* ---------- 학습 모드: PDF는 왼쪽, 노란 줄 노트는 오른쪽 ---------- */
+body:not(.has-doc) #btnStudy { display: none; }
+#btnStudy.on { background: rgba(255,255,255,.18); }
+body.study-on #viewerContainer { right: var(--study, 45%); }
+body.study-on .pdfViewer .page { margin-left: 12px; margin-right: 12px; }
+body.study-on #zoomCtl { right: calc(var(--study, 45%) + 12px); }
+#studyPane {
+  position: absolute; top: 0; right: 0; bottom: var(--tb-space); width: var(--study, 45%); z-index: 14;
+  display: flex; flex-direction: column; background: #fff8c4; border-left: 1px solid #e3d77a;
+  box-shadow: -4px 0 18px rgba(0,0,0,.08); transition: bottom .22s ease;
+}
+#studyPane[hidden] { display: none; }
+.st-resize { position: absolute; left: -6px; top: 0; bottom: 0; width: 12px; cursor: col-resize; z-index: 2; touch-action: none; }
+.st-head { display: flex; align-items: center; gap: 6px; padding: 6px 8px; background: #f6eb8f; border-bottom: 1px solid #e3d77a; flex-wrap: wrap; }
+.st-title { display: flex; align-items: center; gap: 6px; font-weight: 700; color: #6b5a00; margin-right: 4px; }
+.st-head .icon { color: #5c4d00; }
+.st-head .icon.on { background: rgba(0,0,0,.1); }
+.st-head .seg { background: rgba(0,0,0,.07); }
+.st-ink { display: inline-flex; align-items: center; gap: 4px; }
+#studyPane.typing .st-ink { opacity: .45; }
+.st-color { width: 22px; height: 22px; border-radius: 50%; border: 2px solid transparent; background: var(--c); padding: 0; box-shadow: 0 0 0 1px rgba(0,0,0,.15); cursor: pointer; }
+.st-color.on { border-color: #fff; box-shadow: 0 0 0 2px var(--c); }
+.st-sp { flex: 1; }
+.st-scroll { flex: 1; overflow: auto; -webkit-overflow-scrolling: touch; }
+.st-sheet { position: relative; min-height: 100%; }
+.st-text, .st-ink-cv { position: absolute; left: 0; top: 0; width: 100%; }
+.st-text {
+  border: 0; outline: none; resize: none; overflow: hidden; margin: 0; box-sizing: border-box;
+  padding: 0 14px 0 64px; font: 17px/32px var(--font, sans-serif); color: #1f2937; background-color: transparent;
+  background-image: linear-gradient(90deg, transparent 52px, #e8a0a0 52px, #e8a0a0 54px, transparent 54px),
+                    repeating-linear-gradient(transparent 0 31px, #a9c4e0 31px 32px);
+}
+.st-ink-cv { touch-action: none; }
+#studyPane.typing .st-ink-cv { pointer-events: none; }
+@media (max-width: 699px) {
+  body.study-on #viewerContainer { right: 0; bottom: var(--study, 45%); }
+  body.study-on #zoomCtl { right: 12px; }
+  #studyPane { top: auto; width: auto; left: 0; height: calc(var(--study, 45%) - var(--tb-space)); border-left: 0; border-top: 1px solid #e3d77a; }
+  .st-resize { left: 0; right: 0; top: -6px; bottom: auto; width: auto; height: 12px; cursor: row-resize; }
+}
+body.view-dark #studyPane { filter: brightness(.82); }
