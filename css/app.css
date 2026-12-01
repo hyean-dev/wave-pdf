@@ -72,6 +72,7 @@ body.panel-open #viewerContainer { left: 300px; }
 .pdfViewer .page .loadingIcon { display: none; }
 
 #viewerContainer.tool-draw { touch-action: none; }
+#viewerContainer.grabbing, #viewerContainer.grabbing * { cursor: grabbing !important; }
 #viewerContainer.tool-draw .textLayer,
 #viewerContainer.tool-draw .annotationLayer { pointer-events: none !important; user-select: none; -webkit-user-select: none; }
 #viewerContainer.tool-draw .textLayer span { pointer-events: none !important; }

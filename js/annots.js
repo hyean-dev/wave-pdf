@@ -485,6 +485,7 @@ export function setTool(t) {
 }
 
 function cancelGesture() {
+  container.classList.remove('grabbing');
   if (!gesture) return;
   gesture.temp?.remove();
   if (gesture.type === 'move' || gesture.type === 'resize') { S.annots = JSON.parse(undoStack.pop()); renderAll(); emitHistory(); }
@@ -540,6 +541,14 @@ function onDown(e) {
       } else {
         gesture = { id: e.pointerId, type: 'tap-select', ...info, annId: id, start: [e.clientX, e.clientY] };
       }
+      return;
+    }
+    // mouse / keyboard touchpad: dragging an empty spot moves the page (a plain click still deselects)
+    if (e.pointerType === 'mouse') {
+      e.preventDefault();
+      try { e.target.setPointerCapture?.(e.pointerId); } catch {}
+      gesture = { id: e.pointerId, type: 'pan', last: [e.clientX, e.clientY], start: [e.clientX, e.clientY], deselect: !!S.selected };
+      container.classList.add('grabbing');
       return;
     }
     if (S.selected) gesture = { id: e.pointerId, type: 'tap-deselect', start: [e.clientX, e.clientY] };
@@ -671,6 +680,10 @@ function onUp(e) {
   switch (g.type) {
     case 'tap-select': select(g.p, g.annId); break;
     case 'tap-deselect': deselect(); break;
+    case 'pan':
+      container.classList.remove('grabbing');
+      if (g.deselect && Math.hypot(e.clientX - g.start[0], e.clientY - g.start[1]) < 6) deselect();
+      break;
     case 'textsel': finishTextSel(g); break;
     case 'hlrect': {
       const [x1, y1] = g.start, [x2, y2] = g.cur || g.start;
