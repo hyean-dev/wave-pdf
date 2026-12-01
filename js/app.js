@@ -1,6 +1,6 @@
 import { S, CFG, saveCfg, emit, on, PALETTE, savePalette, resetPalette } from './state.js';
 import { $, $$, el, icon, toast, modal, confirmDialog, promptDialog, busy, downloadBlob, debounce, isTouchDevice } from './util.js';
-import { toggleStudy, studyOpen } from './study.js';
+import { toggleStudy, studyOpen, noteForSave } from './study.js';
 import { idbGet, idbSet, idbDel } from './store.js';
 import * as VW from './viewer.js';
 import * as AN from './annots.js';
@@ -16,7 +16,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.26.0';
+const APP_VERSION = '1.26.1';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -549,7 +549,8 @@ async function exportBytes({ quiet = false, st = pickDoc(S), encrypt = true, ann
   try {
     const forms = await VW.collectFormValues(st.pdfDoc);
     const outline = st.outline && (st.outlineDirty || st.outlineAuto) ? st.outline : null;
-    let bytes = await buildPdf({ base: st.baseBytes, annots: annots ? st.annots : st.annots.map(() => []), images: st.images, forms, outline });
+    const note = annots ? await noteForSave(st.fileName, st.pdfDoc) : undefined;
+    let bytes = await buildPdf({ base: st.baseBytes, annots: annots ? st.annots : st.annots.map(() => []), images: st.images, forms, outline, note });
     if (st.password && encrypt) bytes = await qpdf(bytes, ['--encrypt', st.password, st.password, '256', '--']);
     return bytes;
   } finally { b.close(); }

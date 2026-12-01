@@ -1,6 +1,7 @@
 // 학습 모드: PDF는 왼쪽에 붙이고, 오른쪽에 노란 줄 노트(필기 + 타자)를 펼친다. 노트는 문서(파일 이름)별로 이 기기에 저장.
 import { $, el, icon, debounce, toast, confirmDialog } from './util.js';
-import { S, CFG, on } from './state.js';
+import { S, CFG, on, emit } from './state.js';
+import { NOTE_FILE } from './pdfio.js';
 import { idbGet, idbSet } from './store.js';
 import * as VW from './viewer.js';
 
@@ -148,7 +149,42 @@ function resizer(h) {
 let size = parseFloat(localStorage.getItem('studySize')) || 0.45;
 function setSize(v) { size = v; document.body.style.setProperty('--study', (v * 100).toFixed(1) + '%'); }
 
-const save = debounce(() => { if (key) idbSet(key, { text: note.text, strokes: note.strokes, at: Date.now() }).catch(() => {}); }, 500);
+let pendingSave = false;
+const save0 = debounce(() => {
+  pendingSave = false;
+  if (!key) return;
+  note.at = Date.now();
+  idbSet(key, { text: note.text, strokes: note.strokes, at: note.at }).catch(() => {});
+  // the note is written into the PDF on the next save, so the file counts as changed
+  if (key === 'study:' + S.fileName && !S.dirty) { S.dirty = true; emit('changed', {}); }
+}, 500);
+const save = Object.assign(() => { pendingSave = true; save0(); }, { flush: () => { if (pendingSave) save0.flush(); } });
+const isEmpty = (n) => !n || (!n.text?.trim() && !n.strokes?.length);
+/** the note embedded in an opened PDF, if it has one */
+async function embedded(doc) {
+  try {
+    const att = await doc?.getAttachments?.();
+    const f = att && Object.values(att).find((a) => a.filename === NOTE_FILE);
+    return f ? JSON.parse(new TextDecoder().decode(f.content)) : null;
+  } catch { return null; }
+}
+/** note to write into the PDF when saving a document (by its file name) */
+export async function noteForSave(fileName, pdfDoc) {
+  if (key === 'study:' + fileName) save.flush?.();
+  const local = await idbGet('study:' + fileName).catch(() => null);
+  return isEmpty(local) ? (await embedded(pdfDoc)) || null : local;
+}
+/** on open: a PDF that carries a note brings it along (new version, other device) unless this device has a newer one */
+on('docloaded', async () => {
+  if (!S.pdfDoc) return;
+  const k = 'study:' + S.fileName, doc = S.pdfDoc;
+  const emb = await embedded(doc);
+  if (!emb || isEmpty(emb)) return;
+  const local = await idbGet(k).catch(() => null);
+  if (!isEmpty(local) && (local.at || 0) >= (emb.at || 0)) return;
+  await idbSet(k, { text: emb.text || '', strokes: emb.strokes || [], at: emb.at || Date.now() });
+  if (key === k && doc === S.pdfDoc) { key = null; load(); }
+});
 async function load() {
   const k = S.pdfDoc ? 'study:' + S.fileName : null;
   if (k === key) return;
@@ -156,7 +192,7 @@ async function load() {
   key = k; redo = [];
   const v = k ? await idbGet(k) : null;
   if (key !== k) return;
-  note = { text: v?.text || '', strokes: v?.strokes || [] };
+  note = { text: v?.text || '', strokes: v?.strokes || [], at: v?.at };
   ta.value = note.text; scroller.scrollTop = 0; layout();
 }
 

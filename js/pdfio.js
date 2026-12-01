@@ -549,7 +549,23 @@ function writeOutline(doc, flat) {
 }
 
 /** Bake annotations (+form values) into the base PDF */
-export async function buildPdf({ base, annots, images = {}, forms = [], outline = null }) {
+// 학습 노트 travels inside the PDF as an attached file, so copies and new versions of the file keep it
+export const NOTE_FILE = 'wave-study-note.json';
+function dropAttachment(doc, name) {
+  const { PDFName, PDFDict, PDFArray } = L();
+  const names = doc.catalog.lookupMaybe(PDFName.of('Names'), PDFDict);
+  const ef = names?.lookupMaybe(PDFName.of('EmbeddedFiles'), PDFDict);
+  const arr = ef?.lookupMaybe(PDFName.of('Names'), PDFArray);
+  if (!arr) return;
+  const keep = [];
+  for (let i = 0; i + 1 < arr.size(); i += 2) {
+    const k = arr.lookup(i);
+    const s = k?.decodeText ? k.decodeText() : String(k);
+    if (s !== name) keep.push(arr.get(i), arr.get(i + 1));
+  }
+  ef.set(PDFName.of('Names'), doc.context.obj(keep));
+}
+export async function buildPdf({ base, annots, images = {}, forms = [], outline = null, note }) {
   const { PDFDocument } = L();
   const doc = await PDFDocument.load(base, { updateMetadata: false });
   doc.registerFontkit(window.fontkit);
@@ -575,6 +591,15 @@ export async function buildPdf({ base, annots, images = {}, forms = [], outline 
     }
   }
   if (outline) { try { writeOutline(doc, outline); } catch (e) { console.error('outline save failed', e); } }
+  if (note !== undefined) {
+    try {
+      dropAttachment(doc, NOTE_FILE);
+      if (note && (note.text?.trim() || note.strokes?.length)) {
+        await doc.attach(new TextEncoder().encode(JSON.stringify({ v: 1, text: note.text || '', strokes: note.strokes || [], at: note.at || Date.now() })),
+          NOTE_FILE, { mimeType: 'application/json', description: 'Wave PDF 학습 노트' });
+      }
+    } catch (e) { console.error('study note save failed', e); }
+  }
   return doc.save({ updateFieldAppearances: false });
 }
 
