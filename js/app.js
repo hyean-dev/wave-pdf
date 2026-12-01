@@ -16,7 +16,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.24.2';
+const APP_VERSION = '1.24.3';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -857,7 +857,7 @@ async function printDoc() {
 function showShortcuts() {
   const groups = [
     ['파일·탭', [['Ctrl+O', '열기'], ['Ctrl+S', '저장'], ['Ctrl+P', '인쇄'], ['Ctrl+1 ~ Ctrl+9', '1~9번째 탭으로'], ['Ctrl+W / Ctrl+F4', '지금 탭 닫기'], ['Ctrl+Tab / Ctrl+PgDn', '다음 탭'], ['Ctrl+Shift+Tab / Ctrl+PgUp', '이전 탭']]],
-    ['보기', [['D', '화면 모드 (기본 → 흑백 반전 → 세피아)'], ['N', '학습 모드 (오른쪽 노트)'], ['Ctrl+F', '검색'], ['Ctrl+휠', '확대·축소']]],
+    ['보기', [['D', '화면 모드 (기본 → 흑백 반전 → 세피아)'], ['N', '학습 모드 (오른쪽 노트)'], ['Ctrl+F', '검색'], ['Ctrl + / Ctrl −', '확대·축소'], ['Ctrl+0', '폭에 맞추기'], [isTouchDevice() ? '두 손가락 벌리기·모으기' : 'Ctrl+휠', '확대·축소']]],
     ['도구', [['H', '이동(손)'], ['T', '텍스트 선택'], ['Y', '형광펜'], ['U', '밑줄'], ['P', '펜'], ['M', '마커'], ['E', '지우개'], ['X', '글상자'], ['Esc', '이동 도구로 / 선택 해제']]],
     ['편집', [['Ctrl+Z', '되돌리기'], ['Ctrl+Y / Ctrl+Shift+Z', '다시 실행'], ['Delete', '선택한 주석 삭제'], ['Ctrl+B', '글상자 굵게 (입력 중)']]],
   ];
@@ -1316,6 +1316,12 @@ document.addEventListener('keydown', (e) => {
   if (mod && key === 'p' && !NV.NATIVE) { e.preventDefault(); if (S.pdfDoc) printDoc(); return; }
   if (mod && key === 'o') { e.preventDefault(); openLocal(); return; }
   if (mod && key === 'f') { e.preventDefault(); openSearch(); return; }
+  // keyboard zoom (tablets have no wheel): Ctrl + / Ctrl - / Ctrl 0 = fit width
+  if (mod && S.pdfDoc && ['Equal', 'NumpadAdd', 'Minus', 'NumpadSubtract', 'Digit0', 'Numpad0'].includes(e.code)) {
+    e.preventDefault();
+    if (/0$/.test(e.code)) VW.setScaleValue('page-width'); else VW.zoomBy(/Equal|Add/.test(e.code) ? 1.2 : 1 / 1.2);
+    return;
+  }
   if (mod && !e.shiftKey && !e.altKey && /^[1-9]$/.test(e.key) && tabs.length) { e.preventDefault(); switchTab(tabs[+e.key - 1]); return; }
   if (mod && e.key === 'Tab') { e.preventDefault(); cycleTab(e.shiftKey ? -1 : 1); return; }
   if (mod && (e.key === 'PageDown' || e.key === 'PageUp')) { e.preventDefault(); cycleTab(e.key === 'PageDown' ? 1 : -1); return; }
