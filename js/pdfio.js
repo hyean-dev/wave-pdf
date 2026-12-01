@@ -103,6 +103,7 @@ function parseAnnot(ctx, d, pageRot) {
         }
       } else a.rects = [rect];
       a.color ||= type === 'highlight' ? [1, 0.945, 0.463] : [0.898, 0.224, 0.208];
+      if (nameOf(d.get(N('Subtype'))) === 'Squiggly') a.wavy = true;
       break;
     }
     case 'ink': {
@@ -270,6 +271,14 @@ export function underlineRect(r, type) {
   const y = type === 'underline' ? r[1] + h * 0.1 : r[1] + h * 0.42;
   return [r[0], y, r[2], y + t];
 }
+// 물결 밑줄: 글자 아래로 작은 사인 곡선 (PDF 좌표의 점 목록)
+export function wavyPoints(r) {
+  const h = r[3] - r[1], y0 = r[1] + h * 0.07, amp = Math.max(0.6, h * 0.07), per = Math.max(2.5, h * 0.32);
+  const pts = [], step = per / 8;
+  for (let x = r[0]; x <= r[2] + 0.01; x += step) pts.push([x, y0 + amp * Math.sin(((x - r[0]) / per) * 2 * Math.PI)]);
+  return pts;
+}
+export const wavyWidth = (r) => Math.max(0.5, (r[3] - r[1]) * 0.055);
 export function arrowHead(line, w) {
   const [x1, y1, x2, y2] = line;
   const hl = 6 + w * 3, ang = Math.atan2(y2 - y1, x2 - x1);
@@ -335,14 +344,16 @@ async function addAnnot(doc, page, a, getFont, images, imgCache) {
       for (const r of a.rects) quads.push(r[0], r[3], r[2], r[3], r[0], r[1], r[2], r[1]);
       const bb = pad(union(a.rects), 1);
       let content, res;
-      if (a.type === 'highlight') {
+      if (a.type === 'underline' && a.wavy) {
+        content = `${rg(col)} RG 1 J 1 j\n` + a.rects.map((r) => { const p = wavyPoints(r); return `${f2(wavyWidth(r))} w ` + p.map(([x, y], i) => `${f2(x)} ${f2(y)} ${i ? 'l' : 'm'}`).join(' ') + ' S'; }).join('\n');
+      } else if (a.type === 'highlight') {
         res = gs(ctx, op, true);
         content = `/GS0 gs ${rg(col)} rg\n` + a.rects.map((r) => `${f2(r[0])} ${f2(r[1])} ${f2(r[2] - r[0])} ${f2(r[3] - r[1])} re f`).join('\n');
       } else {
         content = `${rg(col)} rg\n` + a.rects.map((r) => { const u = underlineRect(r, a.type); return `${f2(u[0])} ${f2(u[1])} ${f2(u[2] - u[0])} ${f2(u[3] - u[1])} re f`; }).join('\n');
       }
       const ap = makeAP(doc, bb, content, res);
-      annotDict(doc, page, a, { highlight: 'Highlight', underline: 'Underline', strike: 'StrikeOut' }[a.type], bb, {
+      annotDict(doc, page, a, a.type === 'underline' && a.wavy ? 'Squiggly' : { highlight: 'Highlight', underline: 'Underline', strike: 'StrikeOut' }[a.type], bb, {
         QuadPoints: quads.map((v) => +f2(v)), C: col, CA: a.type === 'highlight' && op < 1 ? op : undefined, AP: { N: ap },
       });
       break;

@@ -2,7 +2,7 @@
 import { S, CFG, emit, on, PALETTE, saveCfg } from './state.js';
 import { viewer, eventBus, scrollToPoint } from './viewer.js';
 import { $, el, svgEl, uid, hexToRgb, rgbToHex, toast, modal, icon, clamp } from './util.js';
-import { underlineRect, arrowHead, wrapText } from './pdfio.js';
+import { underlineRect, wavyPoints, wavyWidth, arrowHead, wrapText } from './pdfio.js';
 import { recognize, ellipsePoints, headAt, stabilize } from './snap.js';
 
 let container;
@@ -141,6 +141,11 @@ function drawAnn(a, vp, hl, top, html) {
       for (const r of a.rects) {
         const v = rectToV(vp, r);
         g.append(svgEl('rect', { x: v[0], y: v[1], width: v[2] - v[0], height: v[3] - v[1], fill: 'transparent' }));
+        if (a.type === 'underline' && a.wavy) {
+          const d = wavyPoints(r).map(([x, y], i) => { const [vx, vy] = toV(vp, x, y); return `${i ? 'L' : 'M'}${vx.toFixed(1)} ${vy.toFixed(1)}`; }).join('');
+          g.append(svgEl('path', { d, fill: 'none', stroke: col, 'stroke-width': Math.max(0.9, wavyWidth(r) * vp.scale), 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }));
+          continue;
+        }
         const u = rectToV(vp, underlineRect(r, a.type));
         g.append(svgEl('rect', { x: u[0], y: u[1], width: u[2] - u[0], height: Math.max(1, u[3] - u[1]), fill: col }));
       }
@@ -787,7 +792,7 @@ function finishTextSel(g) {
   const add = (type, withComment) => {
     hideMenu();
     const cfg = CFG[type];
-    const a = newAnn(type, { rects, quote, color: hexToRgb(cfg.color), opacity: 1 });
+    const a = newAnn(type, { rects, quote, color: hexToRgb(cfg.color), opacity: 1, ...(type === 'underline' && cfg.wavy && S.tool === 'underline' ? { wavy: true } : {}) });
     commit(() => pageAnns(g.p).push(a), g.p);
     if (withComment) { select(g.p, a.id); editComment(g.p, a); }
   };

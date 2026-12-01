@@ -16,7 +16,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.24.5';
+const APP_VERSION = '1.25.0';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -112,6 +112,11 @@ function renderToolOptions() {
   const parts = [];
   if (t === 'highlight') parts.push(swatchRow('highlight', CFG.highlight));
   if (t === 'underline' || t === 'strike') parts.push(swatchRow('ink', CFG[t]));
+  if (t === 'underline') {
+    const seg = el('div', { class: 'seg small', title: '밑줄 모양' });
+    for (const [v, l] of [[false, '직선'], [true, '물결']]) seg.append(el('button', { class: `seg-btn ${!!CFG.underline.wavy === v ? 'on' : ''}`, onclick: () => { CFG.underline.wavy = v; saveCfg(); renderToolOptions(); } }, l));
+    parts.push(seg);
+  }
   if (t === 'pen') parts.push(swatchRow('ink', CFG.pen), slider('굵기', CFG.pen, 'width', 0.5, 8, 0.5));
   if (t === 'marker') parts.push(swatchRow('highlight', CFG.marker), slider('굵기', CFG.marker, 'width', 4, 30, 1));
   if (t === 'eraser') {
