@@ -16,7 +16,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.25.1';
+const APP_VERSION = '1.26.0';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -870,6 +870,28 @@ function showShortcuts() {
     ...rows.map(([k, d]) => el('div', { class: 'keys-row' }, el('span', { class: 'keys-d' }, d), el('span', { class: 'keys-k' }, ...k.split(' / ').map((x) => el('kbd', {}, x)))))]));
   modal({ title: '단축키', body, buttons: [{ label: '닫기', value: null, primary: true }] });
 }
+// PC: the "Wave PDF" printer — print from Word, Excel, the browser… and the PDF opens here
+const SETUP_URL = 'https://github.com/hyean-dev/wave-pdf/releases/download/desktop-latest/WavePDF-Setup.exe';
+function printerField() {
+  const info = el('div', { class: 'muted small', style: { marginTop: '4px' } }, '확인 중…');
+  const row = el('div', { class: 'row gap' });
+  const render = (on) => {
+    info.textContent = on
+      ? '다른 프로그램의 인쇄 창에서 "Wave PDF"를 고르면 PDF로 만들어져 여기서 바로 열려요. 파일은 문서\\Wave PDF 인쇄 폴더에 남아요. 대기 중엔 작업 표시줄 트레이에 아이콘이 있어요.'
+      : '켜면 워드·엑셀 등의 프린터 목록에 "Wave PDF"가 생겨요. 처음 한 번 관리자 권한 확인 창이 떠요.';
+    row.replaceChildren(el('button', { class: 'btn small', onclick: async (e) => {
+      e.target.disabled = true; e.target.textContent = '설정 중… (권한 확인 창을 허용해줘)';
+      try { await (on ? NV.removePrinter() : NV.installPrinter()); toast(on ? '"Wave PDF" 프린터를 지웠어요' : '"Wave PDF" 프린터를 추가했어요'); render(!on); }
+      catch (err) { toast(String(err?.message || err)); render(on); }
+    } }, on ? '프린터 지우기' : '"Wave PDF" 프린터 추가'));
+  };
+  NV.printerStatus().then(render, () => {
+    info.textContent = '이 기능은 새 설치 파일이 필요해요: github.com/hyean-dev/wave-pdf/releases 의 WavePDF-Setup.exe를 받아 설치해줘 (기존 설정은 그대로).';
+    row.replaceChildren(el('a', { class: 'btn small', href: SETUP_URL, target: '_blank' }, '설치 파일 받기'));
+  });
+  return el('div', { class: 'field' }, el('span', {}, 'PC 프린터'), row, info);
+}
+
 async function openSettings() {
   const author = el('input', { class: 'input', value: S.author });
   const penOnly = el('input', { type: 'checkbox', checked: CFG.penOnly });
@@ -890,6 +912,7 @@ async function openSettings() {
       el('div', { class: 'row gap' },
         el('button', { class: 'btn small', onclick: () => DR.setupGuide() }, DR.isConfigured() ? '클라이언트 ID 변경' : '연결 설정'),
         signed ? el('button', { class: 'btn small', onclick: (e) => { DR.signOut(); e.target.remove(); toast('로그아웃했어요'); } }, '로그아웃') : null)),
+    NV.DESKTOP ? printerField() : null,
     el('div', { class: 'field' }, el('span', {}, '색 팔레트'),
       el('div', { class: 'row gap' }, el('button', { class: 'btn small', onclick: () => { resetPalette(); renderToolOptions(); toast('팔레트를 기본값으로 돌렸어요'); } }, '기본 색으로 되돌리기'))),
     el('div', { class: 'field' }, el('span', {}, '문제 확인'),

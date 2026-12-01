@@ -52,3 +52,8 @@ export async function newWindow(url, { x, y, width, height }) {
   const w = new W('w' + Date.now().toString(36), { url, title: 'Wave PDF', x, y, width, height, minWidth: 480, minHeight: 400, dragDropEnabled: false });
   await new Promise((res, rej) => { w.once('tauri://created', res); w.once('tauri://error', (e) => rej(e.payload)); });
 }
+
+// desktop: the "Wave PDF" printer (print from Word etc. → opens here). Older installs lack these commands.
+export const printerStatus = () => T.core.invoke('printer_status');
+export const installPrinter = () => T.core.invoke('install_printer');
+export const removePrinter = () => T.core.invoke('remove_printer');

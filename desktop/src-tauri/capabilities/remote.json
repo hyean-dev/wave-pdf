@@ -14,6 +14,9 @@
     "core:window:allow-set-focus",
     "allow-take-opened",
     "allow-read-file",
-    "allow-write-file"
+    "allow-write-file",
+    "allow-printer-status",
+    "allow-install-printer",
+    "allow-remove-printer"
   ]
 }
