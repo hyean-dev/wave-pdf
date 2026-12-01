@@ -22,6 +22,9 @@ function axisSnap(a, b) {
 
 export function recognize(p) {
   if (p.length < 2) return null;
+  // --- wavy line (물결): goes one way while swinging evenly to both sides ---
+  const wave = waveFrom(p);
+  if (wave) return wave;
   // --- line ---
   if (isStraight(p, 28)) { const [a, b] = axisSnap(p[0], p[p.length - 1]); return { kind: 'line', a, b }; }
   // --- arrow in one stroke: straight shaft, then the pen comes back to draw the head ---
@@ -59,6 +62,53 @@ export function recognize(p) {
     if (dev / p.length < 0.2 && sect.size >= 11) return { kind: 'ellipse', cx, cy, rx, ry };
   }
   return null;
+}
+
+function waveFrom(p) {
+  const A0 = p[0], B0 = p[p.length - 1], L = dist(A0, B0);
+  if (L < 30 || p.length < 12) return null;
+  const ux = (B0[0] - A0[0]) / L, uy = (B0[1] - A0[1]) / L;
+  const ts = [], ns = [];
+  let back = 0, runMax = -Infinity;
+  for (const q of p) {
+    const dx = q[0] - A0[0], dy = q[1] - A0[1], t = dx * ux + dy * uy;
+    if (t < runMax) back = Math.max(back, runMax - t); else runMax = t;
+    ts.push(t); ns.push(dx * -uy + dy * ux);
+  }
+  if (back > 0.1 * L) return null;                     // it goes back on itself: not a wave
+  const span = Math.max(...ns) - Math.min(...ns);
+  if (span < 3 || span > 0.45 * L) return null;
+  // turning points with hysteresis, so pen jitter doesn't count as a swing
+  const thr = 0.3 * span, ext = [];
+  let dir = 0, lo = 0, hi = 0;
+  for (let i = 1; i < ns.length; i++) {
+    if (ns[i] > ns[hi]) hi = i;
+    if (ns[i] < ns[lo]) lo = i;
+    if (dir >= 0 && ns[hi] - ns[i] > thr) { ext.push(hi); dir = -1; lo = i; }
+    else if (dir <= 0 && ns[i] - ns[lo] > thr) { ext.push(lo); dir = 1; hi = i; }
+  }
+  // the last swing has no turn after it: count it if it went far enough
+  if (dir > 0 && ns[hi] - ns[ext[ext.length - 1]] > thr) ext.push(hi);
+  else if (dir < 0 && ns[ext[ext.length - 1]] - ns[lo] > thr) ext.push(lo);
+  if (ext.length < 3) return null;                     // at least one and a half swings
+  const gaps = ext.slice(1).map((e, i) => ts[e] - ts[ext[i]]);
+  const mg = gaps.reduce((s, g) => s + g, 0) / gaps.length;
+  if (mg <= 0 || Math.sqrt(gaps.reduce((s, g) => s + (g - mg) ** 2, 0) / gaps.length) / mg > 0.6) return null;
+  const amps = ext.slice(1).map((e, i) => Math.abs(ns[e] - ns[ext[i]]) / 2).sort((a, b) => a - b);
+  const amp = amps[amps.length >> 1];
+  if (2 * amp < 0.2 * mg) return null;               // long lazy swell: a wobbly straight line, not a wave
+  const mid = ext.reduce((s, e) => s + ns[e], 0) / ext.length;
+  const sign = ns[ext[0]] > mid ? 1 : -1;
+  // a level baseline for near-horizontal / vertical waves
+  const [a, b] = axisSnap([A0[0] + -uy * mid, A0[1] + ux * mid], [B0[0] + -uy * mid, B0[1] + ux * mid]);
+  const Lb = dist(a, b), vx = (b[0] - a[0]) / Lb, vy = (b[1] - a[1]) / Lb;
+  const halves = Math.max(3, Math.round(Lb / mg)), per = (2 * Lb) / halves;
+  const n = halves * 8, pts = [];
+  for (let i = 0; i <= n; i++) {
+    const t = (Lb * i) / n, o = sign * amp * Math.sin((2 * Math.PI * t) / per);
+    pts.push([a[0] + vx * t - vy * o, a[1] + vy * t + vx * o]);
+  }
+  return { kind: 'wave', pts };
 }
 
 export function ellipsePoints({ cx, cy, rx, ry }, n = 48) {
