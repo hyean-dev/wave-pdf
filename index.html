@@ -72,7 +72,7 @@
         };
         (document.body || document.documentElement).appendChild(d);
       }
-      window.addEventListener('error', function (e) { if (e.message && e.message.indexOf('resetting') < 0) show(e.message); });
+      window.addEventListener('error', function (e) { if (e.message && !/resetting|ResizeObserver loop/.test(e.message) && !window.__waveReady) show(e.message); });
       window.addEventListener('unhandledrejection', function (e) { var m = e.reason && (e.reason.message || e.reason); if (m && !window.__waveReady) show(m); });
       setTimeout(function () { if (!window.__waveReady) show('시작 시간이 초과됐어요'); }, 15000);
     })();

@@ -49,7 +49,7 @@ function build() {
   cv.addEventListener('pointermove', move);
   cv.addEventListener('pointerup', up);
   cv.addEventListener('pointercancel', up);
-  new ResizeObserver(() => layout()).observe(scroller);
+  new ResizeObserver(() => requestAnimationFrame(layout)).observe(scroller);
   resizer(pane.querySelector('.st-resize'));
   syncHead();
 }
