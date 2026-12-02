@@ -16,7 +16,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.26.1';
+const APP_VERSION = '1.26.2';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------

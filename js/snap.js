@@ -68,6 +68,7 @@ function waveFrom(p) {
   const A0 = p[0], B0 = p[p.length - 1], L = dist(A0, B0);
   if (L < 30 || p.length < 12) return null;
   const ux = (B0[0] - A0[0]) / L, uy = (B0[1] - A0[1]) / L;
+  if (Math.abs(ux) < 0.82) return null;                // only roughly horizontal waves (a vertical squiggle stays hand-drawn)
   const ts = [], ns = [];
   let back = 0, runMax = -Infinity;
   for (const q of p) {
