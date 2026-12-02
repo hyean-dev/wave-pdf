@@ -16,7 +16,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.26.3';
+const APP_VERSION = '1.26.4';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -863,7 +863,7 @@ async function printDoc() {
 function showShortcuts() {
   const groups = [
     ['파일·탭', [['Ctrl+O', '열기'], ['Ctrl+S', '저장'], ['Ctrl+P', '인쇄'], ['Ctrl+1 ~ Ctrl+9', '1~9번째 탭으로'], ['Ctrl+W / Ctrl+F4', '지금 탭 닫기'], ['Ctrl+Tab / Ctrl+PgDn', '다음 탭'], ['Ctrl+Shift+Tab / Ctrl+PgUp', '이전 탭']]],
-    ['보기', [['D', '화면 모드 (기본 → 흑백 반전 → 세피아)'], ['N', '학습 모드 (오른쪽 노트)'], ['Ctrl+F', '검색'], ['Ctrl + / Ctrl −', '확대·축소'], ['Ctrl+0', '폭에 맞추기'], [isTouchDevice() ? '두 손가락 벌리기·모으기' : 'Ctrl+휠', '확대·축소']]],
+    ['보기', [['B', '책갈피 창 열기·닫기'], ['C', '주석 내역 창 열기·닫기'], ['D', '화면 모드 (기본 → 흑백 반전 → 세피아)'], ['N', '학습 모드 (오른쪽 노트)'], ['Ctrl+F', '검색'], ['Ctrl + / Ctrl −', '확대·축소'], ['Ctrl+0', '폭에 맞추기'], [isTouchDevice() ? '두 손가락 벌리기·모으기' : 'Ctrl+휠', '확대·축소']]],
     ['도구', [['H', '이동(손)'], ['T', '텍스트 선택'], ['Y', '형광펜'], ['U', '밑줄'], ['P', '펜'], ['M', '마커'], ['E', '지우개'], ['X', '글상자'], ['Esc', '이동 도구로 / 선택 해제']]],
     ['편집', [['Ctrl+Z', '되돌리기'], ['Ctrl+Y / Ctrl+Shift+Z', '다시 실행'], ['Delete', '선택한 주석 삭제'], ['Ctrl+B', '글상자 굵게 (입력 중)']]],
   ];
@@ -893,6 +893,27 @@ function printerField() {
   return el('div', { class: 'field' }, el('span', {}, 'PC 프린터'), row, info);
 }
 
+// 업데이트 확인: compare with the version on the server; if newer, download the new files and restart
+const verNum = (v) => v.split('.').map(Number).reduce((a, x) => a * 1000 + (x || 0), 0);
+async function checkUpdate(btn) {
+  btn.disabled = true; btn.textContent = '확인 중…';
+  try {
+    const t = await (await fetch('sw.js', { cache: 'no-store' })).text();
+    const v = (t.match(/wavepdf-v([\d.]+)/) || [])[1];
+    if (!v) throw new Error('버전 정보를 못 읽었어요');
+    if (verNum(v) <= verNum(APP_VERSION)) { btn.textContent = '최신 버전이에요'; return; }
+    if ((S.dirty || tabs.some((x) => stOf(x).dirty)) && !(await confirmDialog(`새 버전 v${v}이 있어요. 저장 안 한 변경이 있는데, 그래도 지금 다시 시작할까요?`))) { btn.disabled = false; btn.textContent = '업데이트 확인'; return; }
+    btn.textContent = `v${v} 받는 중…`;
+    persistState.flush();
+    const core = (t.match(/CORE = \[([\s\S]*?)\];/) || [])[1] || '';
+    const files = (core.match(/'[^']+'/g) || []).map((q) => q.slice(1, -1)).filter((f) => /^(js|css)\/|index\.html|^\.\/$/.test(f));
+    await Promise.all(files.map((f) => fetch(f, { cache: 'reload' }).catch(() => {})));
+    const reg = await navigator.serviceWorker?.getRegistration?.();
+    if (reg) { await reg.update().catch(() => {}); await new Promise((r) => setTimeout(r, 1500)); }
+    location.reload();
+  } catch (err) { btn.disabled = false; btn.textContent = '업데이트 확인'; toast('확인 실패: ' + (err.message || err)); }
+}
+
 async function openSettings() {
   const author = el('input', { class: 'input', value: S.author });
   const penOnly = el('input', { type: 'checkbox', checked: CFG.penOnly });
@@ -918,7 +939,9 @@ async function openSettings() {
       el('div', { class: 'row gap' }, el('button', { class: 'btn small', onclick: () => { resetPalette(); renderToolOptions(); toast('팔레트를 기본값으로 돌렸어요'); } }, '기본 색으로 되돌리기'))),
     el('div', { class: 'field' }, el('span', {}, '문제 확인'),
       el('div', { class: 'row gap' }, el('button', { class: 'btn small', onclick: () => { document.querySelector('.modal-btns button')?.click(); import('./diag.js').then((m) => m.inputDiag()); } }, '입력 진단 켜기'))),
-    el('p', { class: 'muted small' }, `버전 ${APP_VERSION}`));
+    el('div', { class: 'row gap', style: { alignItems: 'center', marginTop: '8px' } },
+      el('span', { class: 'muted small' }, `버전 ${APP_VERSION}`),
+      el('button', { class: 'btn small', onclick: (e) => checkUpdate(e.target) }, '업데이트 확인')));
   const ok = await modal({ title: '설정', body, buttons: [{ label: '닫기', value: false }, { label: '저장', value: true, primary: true }] });
   if (!ok) return;
   S.author = author.value.trim() || '재원';
@@ -934,6 +957,12 @@ async function openSettings() {
 
 // ---------------- side panel ----------------
 let panelOpen = false, panelTab = 'outline';
+/** B / C: open the panel on 책갈피 or 주석 내역; pressing again closes it */
+function panelKey(tab) {
+  if (panelOpen && panelTab === tab) { togglePanel(false); return; }
+  $(`#panelTabs .seg-btn[data-tab="${tab}"]`)?.click();
+  if (!panelOpen) togglePanel(true);
+}
 function togglePanel(force) {
   panelOpen = force ?? !panelOpen;
   $('#sidePanel').hidden = !panelOpen;
@@ -1372,6 +1401,7 @@ document.addEventListener('keydown', (e) => {
   if (e.key === 'Escape') { if (S.tool !== 'hand') selectTool('hand'); else AN.deselect(); }
   if (!mod && !e.altKey && key === 'd' && S.pdfDoc) { cycleViewMode(); return; }
   if (!mod && !e.altKey && key === 'n' && S.pdfDoc) { toggleStudy(); return; }
+  if (!mod && !e.altKey && !e.shiftKey && (key === 'b' || key === 'c') && S.pdfDoc) { panelKey(key === 'b' ? 'outline' : 'annots'); return; }
   if (!mod && !e.altKey && e.key === '?') { showShortcuts(); return; }
   const map = { h: 'hand', t: 'text', y: 'highlight', u: 'underline', p: 'pen', m: 'marker', e: 'eraser', x: 'freetext' };
   if (!mod && !e.altKey && !e.shiftKey && map[key] && S.pdfDoc) { e.preventDefault(); onToolClick(map[key]); }
