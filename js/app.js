@@ -16,7 +16,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.26.2';
+const APP_VERSION = '1.26.3';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -1357,6 +1357,15 @@ document.addEventListener('keydown', (e) => {
   if (mod && e.key === 'Tab') { e.preventDefault(); cycleTab(e.shiftKey ? -1 : 1); return; }
   if (mod && (e.key === 'PageDown' || e.key === 'PageUp')) { e.preventDefault(); cycleTab(e.key === 'PageDown' ? 1 : -1); return; }
   if (typing || document.querySelector('.modal-back')) return;
+  // Home / End / PageUp / PageDown move through the document even when focus isn't on the pages
+  if (S.pdfDoc && !mod && !e.altKey && ['Home', 'End', 'PageUp', 'PageDown'].includes(e.key)) {
+    e.preventDefault();
+    const c = $('#viewerContainer');
+    if (e.key === 'Home') c.scrollTo({ top: 0 });
+    else if (e.key === 'End') c.scrollTo({ top: c.scrollHeight });
+    else c.scrollBy({ top: (e.key === 'PageDown' ? 1 : -1) * c.clientHeight * 0.9 });
+    return;
+  }
   if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); AN.undo(); return; }
   if (mod && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); AN.redo(); return; }
   if ((e.key === 'Delete' || e.key === 'Backspace') && S.selected) { e.preventDefault(); AN.deleteSelected(); return; }

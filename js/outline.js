@@ -56,7 +56,9 @@ export async function autoOutline(doc, onProgress = () => {}) {
   const lines = [];
   const sizeChars = new Map();
   const n = doc.numPages;
+  const pageBody = [];
   for (let p = 0; p < n; p++) {
+    const pageChars = new Map();
     const tc = await (await doc.getPage(p + 1)).getTextContent();
     let cur = null;
     const pageLines = [];
@@ -78,9 +80,14 @@ export async function autoOutline(doc, onProgress = () => {}) {
         cur = { page: p, y, size, text: s, endX: t[4] + it.width, maxGap: 0 };
       }
       sizeChars.set(size, (sizeChars.get(size) || 0) + s.length);
+      pageChars.set(size, (pageChars.get(size) || 0) + s.length);
       if (it.hasEOL) { pageLines.push(cur); cur = null; }
     }
     if (cur) pageLines.push(cur);
+    let pb = 0, pbc = -1, tot = 0;
+    for (const [sz, c] of pageChars) { tot += c; if (c > pbc) { pbc = c; pb = sz; } }
+    // only plain pages (one body size + a title, like a printed sheet) are rescaled; slides mix many sizes
+    pageBody[p] = pageChars.size <= 3 && pbc >= tot * 0.85 ? pb : 0;
     for (const l of pageLines) { l.text = l.text.replace(/\s+/g, ' ').trim(); if (l.text) lines.push(l); }
     if (p % 5 === 4) onProgress(p + 1, n);
   }
@@ -90,6 +97,12 @@ export async function autoOutline(doc, onProgress = () => {}) {
   // body text size = size with the most characters
   let body = 10, best = -1;
   for (const [s, c] of sizeChars) if (c > best) { best = c; body = s; }
+
+  // pages printed at another scale (fit-to-page sheets): measure sizes against each page's own body text
+  for (const l of lines) {
+    const pb = pageBody[l.page];
+    if (pb && Math.abs(pb - body) > 0.4) l.size = Math.round((l.size * body) / pb * 2) / 2;
+  }
 
   // repeated lines (running headers/footers) appear on many pages
   const freq = new Map();
@@ -103,15 +116,17 @@ export async function autoOutline(doc, onProgress = () => {}) {
   const legal = legalOutline(lines.filter((l) => (exact.get(l.text)?.size || 0) < repeatLimit));
   if (legal) return legal;
 
-  // exact duplicates across pages (table headers etc.)
+  // exact duplicates across pages (table headers etc.) — counted per font size, so a page title
+  // "재무상태표" isn't dropped just because a summary table also has a row called 재무상태표
   const dup = new Map();
-  for (const l of lines) dup.set(l.text, (dup.get(l.text) || new Set()).add(l.page));
+  const dk = (l) => l.text + '\u0000' + l.size;
+  for (const l of lines) dup.set(dk(l), (dup.get(dk(l)) || new Set()).add(l.page));
 
   let cands = lines.filter((l) => {
     const len = l.text.length;
     if (len < 2 || len > 80 || JUNK.test(l.text)) return false;
     if ((freq.get(l.text.replace(/\d+/g, '#'))?.size || 0) >= repeatLimit) return false;
-    if ((dup.get(l.text)?.size || 0) >= 2) return false;
+    if ((dup.get(dk(l))?.size || 0) >= 2) return false;
     const tabular = l.maxGap > l.size * 1.5; // columns of a table row
     if (l.size >= body * 1.18) return !tabular || l.size >= body * 1.5;
     return !tabular && l.size >= body * 0.98 && len <= 45 && NUMBERED.test(l.text);
@@ -129,8 +144,9 @@ export async function autoOutline(doc, onProgress = () => {}) {
   // sizes used on a single page only (cover page) are not section headings
   if (n >= 5) {
     const pagesBySize = new Map();
-    for (const c of cands) pagesBySize.set(c.size, (pagesBySize.get(c.size) || new Set()).add(c.page));
-    const multi = cands.filter((c) => (pagesBySize.get(c.size)?.size || 0) >= 2);
+    const sk = (z) => Math.round(z); // nearly equal sizes count together (pages printed at slightly different scales)
+    for (const c of cands) pagesBySize.set(sk(c.size), (pagesBySize.get(sk(c.size)) || new Set()).add(c.page));
+    const multi = cands.filter((c) => (pagesBySize.get(sk(c.size))?.size || 0) >= 2);
     if (multi.length >= 3) cands = multi;
   }
 
