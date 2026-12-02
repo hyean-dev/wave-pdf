@@ -217,10 +217,12 @@ function drawAnn(a, vp, hl, top, html) {
         height: `${((swap ? W : H) / H) * 100}%`,
         fontSize: `calc(var(--scale-factor) * ${a.fontSize || 12}px)`,
         fontWeight: a.bold ? '700' : '',
-        padding: `calc(var(--scale-factor) * 2px)`,
+        padding: `calc(var(--scale-factor) * ${a.pad ?? 2}px)`,
         color: col,
+        background: a.cover ? rgbCss(a.cover) : '',
         transform: `translate(-50%,-50%)${dl ? ` rotate(${dl}deg)` : ''}`,
       });
+      if (a.cover) box.classList.add('ann-fix');
       box.append(inner);
       html.append(box); break;
     }
@@ -606,7 +608,7 @@ function onDown(e) {
       gesture = { id: e.pointerId, type: 'erase', erased: false };
       eraseAt(e);
       break;
-    case 'freetext': case 'note': case 'sign':
+    case 'freetext': case 'note': case 'sign': case 'textfix':
       gesture = { id: e.pointerId, type: 'tap-' + tool, ...info, start: [e.clientX, e.clientY] };
       break;
   }
@@ -622,7 +624,7 @@ function onMove(e) {
       g.last = [e.clientX, e.clientY];
       break;
     }
-    case 'tap-select': case 'tap-deselect': case 'tap-freetext': case 'tap-note': case 'tap-sign':
+    case 'tap-select': case 'tap-deselect': case 'tap-freetext': case 'tap-note': case 'tap-sign': case 'tap-textfix':
       if (Math.hypot(e.clientX - g.start[0], e.clientY - g.start[1]) > 10) gesture = null;
       break;
     case 'textsel': {
@@ -748,6 +750,13 @@ function onUp(e) {
       else { undoStack.pop(); emitHistory(); }
       showAnnMenu();
       break;
+    case 'tap-textfix': {
+      const hit = e.target.closest?.('.ann-ft');
+      const ex = hit && findAnn(g.p, hit.dataset.id);
+      if (ex) { startEdit(g.p, ex); break; }
+      fixTextAt(g.p, g.vp, g.pt);
+      break;
+    }
     case 'tap-freetext': {
       const hit = e.target.closest?.('.ann-ft');
       const ex = hit && findAnn(g.p, hit.dataset.id);
@@ -942,13 +951,15 @@ function placeEditor() {
     const lines = (ta.value || ta.placeholder).split('\n');
     const w = Math.min(editing.autoW, Math.max(fs * 2, ...lines.map((l) => measureCanvas.measureText(l).width)) + 4 + fs * 0.5);
     v = [v[0], v[1], v[0] + w * vp.scale, v[3]];
+    // 글자 수정: never narrower than the original words it hides
+    if (a.base) { const b = rectToV(vp, a.base); v = [Math.min(v[0], b[0]), Math.min(v[1], b[1]), Math.max(v[2], b[2]), Math.max(v[3], b[3])]; }
     a.rect = rectToPdf(vp, v);
   }
   const W = swap ? v[3] - v[1] : v[2] - v[0];
   Object.assign(ta.style, {
     left: v[0] + 'px', top: v[1] + 'px', width: W + 'px',
     fontSize: style.fontSize * vp.scale + 'px', color: style.color, fontWeight: style.bold ? '700' : '',
-    padding: 2 * vp.scale + 'px', transformOrigin: '0 0',
+    padding: (a.pad ?? 2) * vp.scale + 'px', transformOrigin: '0 0', background: a.cover ? rgbCss(a.cover) : '',
     transform: dl ? `rotate(${dl}deg)` : '',
   });
   if (!ta.isConnected || ta.parentNode !== html) html.append(ta);
@@ -968,6 +979,11 @@ function fitRect(page, a, text) {
   const pv = viewer.getPageView(page);
   if (!pv?.viewport || !text || rotDelta(pv.viewport, a)) return a.rect;
   const vp = pv.viewport, v = rectToV(vp, a.rect);
+  if (a.base && !text.includes('\n')) {
+    // 글자 수정, one line: keep the original line's height so the box doesn't spill onto the next line
+    const b = rectToV(vp, a.base);
+    if (measureHeight(a, text, vp) <= (v[2] - v[0] >= 0 ? (b[3] - b[1]) * 1.6 : 0)) return rectToPdf(vp, [v[0], b[1], v[2], b[3]]);
+  }
   const h = Math.max(measureHeight(a, text, vp), (a.fontSize || 12) * 1.25 * vp.scale + 4 * vp.scale);
   return rectToPdf(vp, [v[0], v[1], v[2], v[1] + h]);
 }
@@ -978,10 +994,17 @@ function finishEdit() {
   const text = ta.value.replace(/\s+$/, '');
   const color = hexToRgb(style.color);
   const styled = { ...a, fontSize: style.fontSize, bold: style.bold };
-  const newRect = fitRect(page, styled, text);
+  let newRect = fitRect(page, styled, text);
+  if (a.base) newRect = [Math.min(newRect[0], a.base[0]), Math.min(newRect[1], a.base[1]), Math.max(newRect[2], a.base[2]), Math.max(newRect[3], a.base[3])];
   const styleChanged = rgbToHex(a.color).toUpperCase() !== style.color.toUpperCase() || (a.fontSize || 12) !== style.fontSize || !!a.bold !== style.bold;
   editing = null;
   ta.remove();
+  // 글자 수정: unchanged → nothing to do; emptied → the box stays and simply hides the words
+  if (a.cover && isNew && text === (a.text || '')) { renderPage(page); return; }
+  if (!text && a.cover) {
+    commit(() => { a.text = ''; a.rect = a.base || a.rect; a.modified = Date.now(); if (isNew) pageAnns(page).push(a); }, page);
+    return;
+  }
   if (!text) {
     if (!isNew) commit(() => { S.annots[page] = pageAnns(page).filter((x) => x.id !== a.id); }, page);
     else renderPage(page);
@@ -996,6 +1019,121 @@ function finishEdit() {
     if (isNew) pageAnns(page).push(a);
   }, page);
 }
+const rgbCss = (c) => `rgb(${c.map((x) => Math.round(x * 255)).join(',')})`;
+
+// ---------------- 글자 수정 ----------------
+// Click a line of the PDF's own text: a box in the page's background colour covers it and the same words come up
+// for editing at the same size and colour. Saved as a FreeText annotation, so every viewer shows the change.
+const tcCache = new WeakMap();
+async function fixTextAt(p, vp, pt) {
+  const pv = viewer.getPageView(p);
+  const page = pv?.pdfPage;
+  if (!page) return;
+  let tc = tcCache.get(page);
+  if (!tc) { tc = await page.getTextContent(); tcCache.set(page, tc); }
+  const [qx, qy] = vp.convertToPdfPoint(pt[0], pt[1]);
+  const items = tc.items.filter((it) => it.str?.trim() && it.transform && it.width > 0).map((it) => {
+    const [a, b, c, d, x, y] = it.transform;
+    return { it, x, y, w: it.width, fs: Math.hypot(c, d), flat: Math.abs(b) < 1e-3 && Math.abs(c) < 1e-3 };
+  });
+  const inside = (o) => qx >= o.x - 1 && qx <= o.x + o.w + 1 && qy >= o.y - o.fs * 0.3 && qy <= o.y + o.fs;
+  const hit = items.find(inside) || items
+    .map((o) => ({ o, d: Math.hypot(Math.max(o.x - qx, 0, qx - o.x - o.w), Math.max(o.y - o.fs * 0.3 - qy, 0, qy - o.y - o.fs)) }))
+    .filter((z) => z.d < z.o.fs * 0.6).sort((a, b) => a.d - b.d)[0]?.o;
+  if (!hit) { toast('여기엔 고칠 글자가 없어요 (스캔 이미지 PDF는 안 돼요)'); return; }
+  if (!hit.flat) { toast('기울어진 글자는 아직 고칠 수 없어요'); return; }
+  // the run of words on the same line around the click (stops at a wide gap, e.g. the next table cell)
+  const same = items.filter((o) => o.flat && Math.abs(o.y - hit.y) < hit.fs * 0.3 && Math.abs(o.fs - hit.fs) < hit.fs * 0.25).sort((a, b) => a.x - b.x);
+  let i0 = same.indexOf(hit), i1 = i0;
+  const gapOk = (l, r) => r.x - (l.x + l.w) < hit.fs * 0.6;
+  while (i0 > 0 && gapOk(same[i0 - 1], same[i0])) i0--;
+  while (i1 < same.length - 1 && gapOk(same[i1], same[i1 + 1])) i1++;
+  const run = same.slice(i0, i1 + 1);
+  let text = '';
+  run.forEach((o, k) => {
+    if (k && o.x - (run[k - 1].x + run[k - 1].w) > hit.fs * 0.2 && !/\s$/.test(text) && !/^\s/.test(o.it.str)) text += ' ';
+    text += o.it.str;
+  });
+  text = text.replace(/\s+$/, '');
+  const fs = Math.round(hit.fs * 2) / 2, x0 = run[0].x, x1 = Math.max(...run.map((o) => o.x + o.w)), base = hit.y;
+  const pad = 0.5;
+  const rect = [x0 - pad, base - fs * 0.24 - pad, x1 + pad, base + fs * 0.93 + pad];
+  // bold if the PDF's own font says so, or if its strokes are clearly heavier than ours at the same size
+  let bold = false;
+  try { const f = page.commonObjs.has(hit.it.fontName) && page.commonObjs.get(hit.it.fontName); bold = !!(f?.bold || /bold|black|heavy|semibold|[-_ ]b$/i.test(f?.name || '')); } catch {}
+  const { bg, ink, cover: inkShare, px } = sampleColors(pv, vp, rect);
+  // weight: compare how heavily this line is inked against the page's ordinary text (each measured against our
+  // own font at the same size, so different sizes and lengths cancel out)
+  if (!bold && inkShare && px) {
+    const fc = new Map();
+    for (const o of items) fc.set(o.it.fontName, (fc.get(o.it.fontName) || 0) + o.it.str.length);
+    const bodyFont = [...fc.entries()].sort((a, b) => b[1] - a[1])[0]?.[0];
+    if (bodyFont) {
+      const ref = items.filter((o) => o.flat && !run.includes(o) && o.it.fontName === bodyFont && o.it.str.trim().length >= 4).sort((a, b) => b.it.str.length - a.it.str.length)[0];
+      if (ref) {
+        const rr = [ref.x, ref.y - ref.fs * 0.24, ref.x + ref.w, ref.y + ref.fs * 0.93];
+        const refShare = sampleColors(pv, vp, rr).cover, refOurs = inkCoverage(ref.it.str, ref.fs * px, rr, px);
+        const ours = inkCoverage(text, fs * px, rect, px);
+        if (ours && refOurs && refShare && inkShare / ours > (refShare / refOurs) * 1.3) bold = true;
+      }
+    }
+  }
+  const a = newAnn('freetext', { rect: [...rect], base: [...rect], fontSize: fs, color: ink, cover: bg, pad, rot: vp.rotation, opacity: 1, text, ...(bold ? { bold: true } : {}) });
+  startEdit(p, a, true);
+  if (editing) { editing.autoW = Math.max(20, (vp.width - rectToV(vp, rect)[0]) / vp.scale - 4); placeEditor(); }
+}
+/** share of the box our own font would ink for the same words (to tell bold originals apart) */
+function inkCoverage(text, sizePx, rect, px) {
+  const w = Math.ceil((rect[2] - rect[0]) * px), h = Math.ceil((rect[3] - rect[1]) * px);
+  if (w < 4 || h < 4 || w * h > 4e6) return 0;
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const g = c.getContext('2d');
+  g.fillStyle = '#fff'; g.fillRect(0, 0, w, h);
+  g.fillStyle = '#000'; g.font = `${sizePx}px Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
+  g.textBaseline = 'alphabetic';
+  // squeeze to the original width so the comparison is per area
+  const tw = g.measureText(text).width || 1;
+  g.setTransform(Math.min(1.5, w / tw), 0, 0, 1, 0, 0);
+  g.fillText(text, 0.5 * px, h - (rect[1] - rect[1] + 0.24 * sizePx / px + 0.5) * px);
+  const d = g.getImageData(0, 0, w, h).data;
+  let n = 0;
+  for (let i = 0; i < d.length; i += 4) if (d[i] < 191) n++;
+  return n / (w * h);
+}
+/** background = the most common colour in the box, ink = the colour farthest from it */
+function sampleColors(pv, vp, rect) {
+  const out = { bg: [1, 1, 1], ink: [0, 0, 0] };
+  const cv = pv.div.querySelector('.canvasWrapper canvas');
+  if (!cv) return out;
+  try {
+    const k = cv.width / vp.width, v = rectToV(vp, rect);
+    const x = Math.max(0, Math.floor(v[0] * k)), y = Math.max(0, Math.floor(v[1] * k));
+    const w = Math.min(cv.width - x, Math.ceil((v[2] - v[0]) * k)), h = Math.min(cv.height - y, Math.ceil((v[3] - v[1]) * k));
+    if (w < 2 || h < 2) return out;
+    const d = cv.getContext('2d').getImageData(x, y, w, h).data;
+    const counts = new Map();
+    for (let i = 0; i < d.length; i += 4) {
+      const key = ((d[i] >> 3) << 10) | ((d[i + 1] >> 3) << 5) | (d[i + 2] >> 3);
+      const e = counts.get(key) || [0, 0, 0, 0];
+      e[0]++; e[1] += d[i]; e[2] += d[i + 1]; e[3] += d[i + 2]; counts.set(key, e);
+    }
+    let be = null;
+    for (const e of counts.values()) if (!be || e[0] > be[0]) be = e;
+    const bg = [be[1], be[2], be[3]].map((v) => v / be[0] / 255).map((v) => (v > 0.985 ? 1 : +v.toFixed(3)));
+    let far = -1, ink = out.ink;
+    const dists = new Float32Array(d.length / 4);
+    for (let i = 0; i < d.length; i += 4) {
+      const c = [d[i] / 255, d[i + 1] / 255, d[i + 2] / 255];
+      const dist = (c[0] - bg[0]) ** 2 + (c[1] - bg[1]) ** 2 + (c[2] - bg[2]) ** 2;
+      dists[i / 4] = dist;
+      if (dist > far) { far = dist; ink = c; }
+    }
+    let n = 0;
+    for (const v of dists) if (v > far * 0.25) n++;
+    return { bg: bg.map((v) => Math.min(1, v)), ink: ink.map((v) => +v.toFixed(3)), cover: n / dists.length, px: k * vp.scale };
+  } catch { return out; }
+}
+
 const measureCanvas = document.createElement('canvas').getContext('2d');
 function measureHeight(a, text, vp) {
   const fs = a.fontSize || 12;

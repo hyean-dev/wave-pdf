@@ -16,7 +16,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.26.4';
+const APP_VERSION = '1.27.0';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -38,7 +38,7 @@ initAI();
 const TOOLS = [
   ['hand', 'hand', '이동'], ['text', 'text', '텍스트'], ['highlight', 'highlight', '형광펜'], ['underline', 'underline', '밑줄'],
   ['strike', 'strike', '취소선'], ['pen', 'pen', '펜'], ['marker', 'marker', '마커'], ['eraser', 'eraser', '지우개'],
-  ['freetext', 'freetext', '글상자'], ['sign', 'sign', '서명'],
+  ['freetext', 'freetext', '글상자'], ['textfix', 'textfix', '글자 수정'], ['sign', 'sign', '서명'],
 ];
 const toolsEl = $('#tools');
 for (const [k, ic, label] of TOOLS) {

@@ -80,6 +80,7 @@ body.panel-open #viewerContainer { left: 300px; }
 #viewerContainer[data-tool="underline"], #viewerContainer[data-tool="strike"] { cursor: text; }
 #viewerContainer[data-tool="pen"], #viewerContainer[data-tool="marker"], #viewerContainer[data-tool="shape"] { cursor: crosshair; }
 #viewerContainer[data-tool="eraser"] { cursor: cell; }
+#viewerContainer[data-tool="textfix"] { cursor: text; }
 #viewerContainer[data-tool="freetext"], #viewerContainer[data-tool="note"], #viewerContainer[data-tool="sign"] { cursor: copy; }
 
 /* annotation overlay */

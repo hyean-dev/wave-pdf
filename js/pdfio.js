@@ -125,6 +125,8 @@ function parseAnnot(ctx, d, pageRot) {
       a.color = c3 ? [+c3[1], +c3[2], +c3[3]] : c1 ? [+c1[1], +c1[1], +c1[1]] : [0, 0, 0];
       a.rect = rect;
       if (lk(ctx, d.get(N('WaveBold'))) || /bold|font-weight:\s*[6-9]00/i.test(txt(ctx, d.get(N('DS'))) + txt(ctx, d.get(N('RC'))))) a.bold = true;
+      const wc = nums(ctx, d.get(N('WaveCover')));
+      if (wc?.length === 3) { a.cover = wc; a.pad = num(ctx, d.get(N('WavePad'))) ?? 2; const wb = nums(ctx, d.get(N('WaveBase'))); if (wb?.length === 4) a.base = wb; }
       const wr = num(ctx, d.get(N('WaveRot')));
       a.rot = wr ?? pageRot;
       a.opacity = 1;
@@ -400,7 +402,7 @@ async function addAnnot(doc, page, a, getFont, images, imgCache) {
     case 'freetext': {
       const { PDFString } = L();
       const font = await getFont();
-      const fs = a.fontSize || 12, lh = fs * 1.25, pd = 2, r = a.rect;
+      const fs = a.fontSize || 12, lh = fs * 1.25, pd = a.pad ?? 2, r = a.rect;
       const rot = (((a.rot || 0) % 360) + 360) % 360;
       const swap = rot === 90 || rot === 270;
       const bw = swap ? r[3] - r[1] : r[2] - r[0];
@@ -408,13 +410,14 @@ async function addAnnot(doc, page, a, getFont, images, imgCache) {
       const bk = a.bold ? 1.04 : 1;
       const lines = wrapText(a.text || '', (s) => font.widthOfTextAtSize(s, fs) * bk, bw - pd * 2);
       const boldOps = a.bold ? `${rg(col)} RG ${f2(fs * 0.045)} w 1 j 2 Tr ` : '';
-      let content = `q ${rotMatrix(rot, r).map(f2).join(' ')} cm ${boldOps}BT /F1 ${f2(fs)} Tf ${rg(col)} rg ${f2(lh)} TL ${f2(pd)} ${f2(bh - pd - fs * 0.93)} Td\n`;
+      const coverOps = a.cover ? `${rg(a.cover)} rg 0 0 ${f2(bw)} ${f2(bh)} re f ` : '';
+      let content = `q ${rotMatrix(rot, r).map(f2).join(' ')} cm ${coverOps}${boldOps}BT /F1 ${f2(fs)} Tf ${rg(col)} rg ${f2(lh)} TL ${f2(pd)} ${f2(bh - pd - fs * 0.93)} Td\n`;
       lines.forEach((ln, i) => { content += `${i ? 'T* ' : ''}${font.encodeText(ln).toString()} Tj\n`; });
       content += 'ET Q';
       const ap = makeAP(doc, r, content, { Font: { F1: font.ref } });
       annotDict(doc, page, { ...a, text: a.text }, 'FreeText', r, {
         DA: PDFString.of(`/Helv ${f2(fs)} Tf ${rg(col)} rg`), WaveRot: rot, AP: { N: ap },
-        WaveBold: a.bold ? true : undefined, DS: a.bold ? PDFString.of(`font-weight:bold; font-size:${f2(fs)}pt`) : undefined,
+        WaveBold: a.bold ? true : undefined, WaveCover: a.cover ? a.cover.map((v) => +f2(v)) : undefined, WaveBase: a.base ? a.base.map((v) => +f2(v)) : undefined, WavePad: a.cover ? a.pad ?? 2 : undefined, DS: a.bold ? PDFString.of(`font-weight:bold; font-size:${f2(fs)}pt`) : undefined,
       });
       break;
     }
