@@ -16,7 +16,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.28.1';
+const APP_VERSION = '1.29.0';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -36,7 +36,7 @@ initAI();
 
 // ---------------- tools ----------------
 const TOOLS = [
-  ['hand', 'hand', '이동'], ['text', 'text', '텍스트'], ['highlight', 'highlight', '형광펜'], ['underline', 'underline', '밑줄'],
+  ['hand', 'hand', '이동'], ['select', 'select', '선택'], ['text', 'text', '텍스트'], ['highlight', 'highlight', '형광펜'], ['underline', 'underline', '밑줄'],
   ['strike', 'strike', '취소선'], ['pen', 'pen', '펜'], ['marker', 'marker', '마커'], ['eraser', 'eraser', '지우개'],
   ['freetext', 'freetext', '글상자'], ['textfix', 'textfix', '글자 수정'], ['sign', 'sign', '서명'],
 ];
@@ -900,7 +900,7 @@ function showShortcuts() {
     ['파일·탭', [['Ctrl+O', '열기'], ['Ctrl+S', '저장'], ['Ctrl+P', '인쇄'], ['Ctrl+1 ~ Ctrl+9', '1~9번째 탭으로'], ['Ctrl+W / Ctrl+F4', '지금 탭 닫기'], ['Ctrl+Tab / Ctrl+PgDn', '다음 탭'], ['Ctrl+Shift+Tab / Ctrl+PgUp', '이전 탭']]],
     ['보기', [['B', '책갈피 창 열기·닫기'], ['C', '주석 내역 창 열기·닫기'], ['D', '화면 모드 (기본 → 흑백 반전 → 세피아)'], ['N', '학습 모드 (오른쪽 노트)'], ['Ctrl+F', '검색'], ['Ctrl + / Ctrl −', '확대·축소'], ['Ctrl+0', '폭에 맞추기'], [isTouchDevice() ? '두 손가락 벌리기·모으기' : 'Ctrl+휠', '확대·축소']]],
     ['도구', [['H', '이동(손)'], ['T', '텍스트 선택'], ['Y', '형광펜'], ['U', '밑줄'], ['P', '펜'], ['M', '마커'], ['E', '지우개'], ['X', '글상자'], ['Esc', '이동 도구로 / 선택 해제']]],
-    ['편집', [['Ctrl+Z', '되돌리기'], ['Ctrl+Y / Ctrl+Shift+Z', '다시 실행'], ['Delete', '선택한 주석 삭제'], ['Ctrl+B', '글상자 굵게 (입력 중)']]],
+    ['편집', [['Ctrl+Z', '되돌리기'], ['Ctrl+Y / Ctrl+Shift+Z', '다시 실행'], ['Delete', '선택한 주석 삭제'], ['Shift+드래그', '여러 주석 한꺼번에 선택 (이동 도구)'], ['Ctrl+B', '글상자 굵게 (입력 중)']]],
   ];
   const body = el('div', { class: 'keys' }, ...groups.flatMap(([g, rows]) => [el('div', { class: 'keys-h' }, g),
     ...rows.map(([k, d]) => el('div', { class: 'keys-row' }, el('span', { class: 'keys-d' }, d), el('span', { class: 'keys-k' }, ...k.split(' / ').map((x) => el('kbd', {}, x)))))]));
@@ -1433,7 +1433,7 @@ document.addEventListener('keydown', (e) => {
   }
   if (mod && key === 'z' && !e.shiftKey) { e.preventDefault(); AN.undo(); return; }
   if (mod && (key === 'y' || (key === 'z' && e.shiftKey))) { e.preventDefault(); AN.redo(); return; }
-  if ((e.key === 'Delete' || e.key === 'Backspace') && S.selected) { e.preventDefault(); AN.deleteSelected(); return; }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && (S.selected || S.multi)) { e.preventDefault(); AN.deleteSelected(); return; }
   if (e.key === 'Escape') { if (S.tool !== 'hand') selectTool('hand'); else AN.deselect(); }
   if (!mod && !e.altKey && key === 'd' && S.pdfDoc) { cycleViewMode(); return; }
   if (!mod && !e.altKey && key === 'n' && S.pdfDoc) { toggleStudy(); return; }

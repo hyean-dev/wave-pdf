@@ -102,6 +102,8 @@ body.panel-open #viewerContainer { left: 300px; }
   min-height: 1.6em; box-shadow: 0 2px 10px rgba(0,0,0,.12);
 }
 .sel-box { stroke: var(--accent-2); stroke-width: 1.5; stroke-dasharray: 5 4; pointer-events: none; vector-effect: non-scaling-stroke; }
+.marquee { fill: rgba(30,136,229,0.08); stroke: var(--accent-2); stroke-width: 1; stroke-dasharray: 4 3; vector-effect: non-scaling-stroke; pointer-events: none; }
+#viewerContainer[data-tool="select"] { cursor: crosshair; }
 .sel-box.movable { pointer-events: all; touch-action: none; cursor: move; }
 .sel-handle { fill: #fff; stroke: var(--accent-2); stroke-width: 2; pointer-events: all; touch-action: none; cursor: nwse-resize; }
 .tmp-sel { pointer-events: none; }

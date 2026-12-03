@@ -136,6 +136,7 @@ export function renderPage(p) {
     try { drawAnn(a, vp, hl, top, html); } catch (e) { console.warn(e); }
   }
   if (S.selected?.page === p) drawSelection(p, w, vp);
+  if (S.multi?.page === p) drawMulti(p, ui, vp);
   if (editing?.page === p) placeEditor();
 }
 export function renderAll() {
@@ -268,8 +269,54 @@ function drawSelection(p, wrap, vp) {
   queueMicrotask(positionMenu);
 }
 
+// ---------------- drag-select (several at once) ----------------
+function drawMulti(p, ui, vp) {
+  const live = S.multi.ids.filter((id) => findAnn(p, id));
+  if (!live.length) { S.multi = null; hideMenu(); return; }
+  S.multi.ids = live;
+  for (const id of live) {
+    const v = rectToV(vp, annBBox(findAnn(p, id)));
+    ui.append(svgEl('rect', { x: v[0] - 3, y: v[1] - 3, width: v[2] - v[0] + 6, height: v[3] - v[1] + 6, class: 'sel-box multi', fill: 'rgba(30,136,229,0.06)' }));
+  }
+  queueMicrotask(showMultiMenu);
+}
+function multiRect() {
+  if (!S.multi) return null;
+  const pv = viewer.getPageView(S.multi.page);
+  const boxes = [...(pv?.div.querySelectorAll('.ann-ui .sel-box.multi') || [])].map((b) => b.getBoundingClientRect());
+  if (!boxes.length) return null;
+  const l = Math.min(...boxes.map((b) => b.left)), t = Math.min(...boxes.map((b) => b.top));
+  const r = Math.max(...boxes.map((b) => b.right)), btm = Math.max(...boxes.map((b) => b.bottom));
+  return { left: l, top: t, right: r, bottom: btm, width: r - l, height: btm - t };
+}
+function showMultiMenu() {
+  if (!S.multi) return;
+  showMenu([{ icon: 'trash', label: `${S.multi.ids.length}개 삭제`, danger: true, run: () => deleteSelected() }], multiRect,
+    el('div', { class: 'ctx-comment' }, `주석 ${S.multi.ids.length}개 선택됨`));
+}
+function setMulti(p, ids) {
+  const prev = S.multi?.page;
+  if (S.selected) deselect();
+  S.multi = ids.length ? { page: p, ids } : null;
+  if (prev != null && prev !== p) renderPage(prev);
+  if (!S.multi) hideMenu();
+  renderPage(p);
+}
+function clearMulti(render = true) {
+  if (!S.multi) return;
+  const p = S.multi.page;
+  S.multi = null; hideMenu();
+  if (render) renderPage(p);
+}
+/** annotations on page p touching the view-space box */
+function annsInBox(p, vp, v) {
+  const r = rectToPdf(vp, v);
+  return pageAnns(p).filter((a) => { const b = annBBox(a); return b && b[0] <= r[2] && b[2] >= r[0] && b[1] <= r[3] && b[3] >= r[1]; }).map((a) => a.id);
+}
+
 // ---------------- selection & context menu ----------------
 export function select(p, id) {
+  clearMulti();
   const prev = S.selected;
   S.selected = { page: p, id };
   if (prev && prev.page !== p) renderPage(prev.page);
@@ -277,6 +324,7 @@ export function select(p, id) {
   showAnnMenu();
 }
 export function deselect(render = true) {
+  clearMulti(render);
   const prev = S.selected;
   S.selected = null;
   hideMenu();
@@ -369,6 +417,12 @@ function showAnnMenu() {
 const PAL = PALETTE;
 
 export function deleteSelected() {
+  if (S.multi) {
+    const { page, ids } = S.multi;
+    S.multi = null; hideMenu();
+    commit(() => { S.annots[page] = pageAnns(page).filter((x) => !ids.includes(x.id)); }, page);
+    return;
+  }
   if (!S.selected) return;
   const { page, id } = S.selected;
   deselect(false);
@@ -544,6 +598,19 @@ function onDown(e) {
   const info = pageFromEvent(e);
   const tool = S.tool;
 
+  // drag a box to pick several annotations: the 선택 tool, or Shift+drag with the move tool
+  if (info && (tool === 'select' || (tool === 'hand' && e.shiftKey && e.pointerType === 'mouse'))) {
+    if (tool === 'select' && e.pointerType === 'touch' && CFG.penOnly) {
+      gesture = { id: e.pointerId, type: 'pan', last: [e.clientX, e.clientY], start: [e.clientX, e.clientY] };
+      return;
+    }
+    e.preventDefault();
+    const ui = info.wrap.children[3];
+    const temp = svgEl('rect', { class: 'marquee', x: info.pt[0], y: info.pt[1], width: 0, height: 0 });
+    ui.append(temp);
+    gesture = { id: e.pointerId, type: 'marquee', ...info, start: info.pt, cur: info.pt, temp, hitId: e.target.closest?.('[data-id]')?.dataset.id };
+    return;
+  }
   if (tool === 'hand') {
     const handle = e.target.closest?.('.sel-handle');
     const selBox = e.target.closest?.('.sel-box.movable');
@@ -653,7 +720,7 @@ function onMove(e) {
       if (i >= 0 && i !== g.i1) { g.i1 = i; drawTextSel(); }
       break;
     }
-    case 'hlrect': case 'shape': {
+    case 'hlrect': case 'shape': case 'marquee': {
       e.preventDefault();
       g.cur = wrapPoint(e, g.wrap, g.vp);
       const [x1, y1] = g.start, [x2, y2] = g.cur;
@@ -706,6 +773,15 @@ function onUp(e) {
   switch (g.type) {
     case 'tap-select': select(g.p, g.annId); break;
     case 'tap-deselect': deselect(); break;
+    case 'marquee': {
+      const [x1, y1] = g.start, [x2, y2] = g.cur;
+      if (Math.abs(x2 - x1) < 6 && Math.abs(y2 - y1) < 6) {
+        if (g.hitId) select(g.p, g.hitId); else deselect();
+        break;
+      }
+      setMulti(g.p, annsInBox(g.p, g.vp, [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)]));
+      break;
+    }
     case 'pan':
       container.classList.remove('grabbing');
       if (g.deselect && Math.hypot(e.clientX - g.start[0], e.clientY - g.start[1]) < 6) deselect();
