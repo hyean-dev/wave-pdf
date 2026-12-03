@@ -16,7 +16,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.27.0';
+const APP_VERSION = '1.28.0';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -699,6 +699,32 @@ async function exportTo(bytes, name) {
     toast('드라이브에 저장했어요');
   }
 }
+
+// ---------------- 글자 수정: rewrite the page's own text ----------------
+on('textedit', async ({ page, box, text, fallback }) => {
+  const b = busy('글자 고치는 중…');
+  try {
+    const { editPageText } = await import('./textedit.js');
+    const prev = S.baseBytes;
+    const next = await editPageText(prev, page, box, text);
+    AN.pushBaseUndo(prev);
+    await swapBase(next);
+  } catch (e) {
+    console.warn('text edit fell back to a cover box:', e);
+    fallback();
+    toast('이 글자는 원본 글꼴로 바로 고칠 수 없어서, 같은 모양의 덮는 상자로 고쳤어요');
+  } finally { b.close(); }
+});
+async function swapBase(bytes) {
+  S.baseBytes = bytes;
+  S.baseVer = Date.now();
+  await VW.openDocument(bytes, { keepView: true });
+  S.dirty = true;
+  updateTitle();
+  persistBase();
+  emit('changed', {});
+}
+on('swapbase', (bytes) => { swapBase(bytes); });
 
 // ---------------- page editor ----------------
 function pageEditor(mergeNow = false) {

@@ -33,16 +33,29 @@ function changed(pages) {
   emitHistory();
 }
 export function commit(mutator, pages) { pushUndo(); mutator(); changed(pages); }
-export function undo() {
-  if (!undoStack.length) return;
-  redoStack.push(snap()); S.annots = JSON.parse(undoStack.pop());
+// an edit of the page itself (글자 수정) keeps the previous PDF bytes so it can be undone like an annotation
+export function pushBaseUndo(prevBase) {
+  undoStack.push({ base: prevBase, annots: snap() });
+  // keep at most 10 page versions in memory
+  let n = 0;
+  for (let i = undoStack.length - 1; i >= 0; i--) if (typeof undoStack[i] === 'object' && ++n > 10) { undoStack.splice(0, i + 1); break; }
+  redoStack.length = 0; emitHistory();
+}
+function step(from, to) {
+  if (!from.length) return;
+  const e = from.pop();
+  if (typeof e === 'object') {
+    to.push({ base: S.baseBytes, annots: snap() });
+    S.annots = JSON.parse(e.annots);
+    deselect(false); emitHistory();
+    emit('swapbase', e.base);
+    return;
+  }
+  to.push(snap()); S.annots = JSON.parse(e);
   deselect(false); changed('all');
 }
-export function redo() {
-  if (!redoStack.length) return;
-  undoStack.push(snap()); S.annots = JSON.parse(redoStack.pop());
-  deselect(false); changed('all');
-}
+export function undo() { step(undoStack, redoStack); }
+export function redo() { step(redoStack, undoStack); }
 
 function pageAnns(p) { return (S.annots[p] ||= []); }
 export function findAnn(p, id) { return pageAnns(p).find((a) => a.id === id); }
@@ -1001,6 +1014,17 @@ function finishEdit() {
   ta.remove();
   // 글자 수정: unchanged → nothing to do; emptied → the box stays and simply hides the words
   if (a.cover && isNew && text === (a.text || '')) { renderPage(page); return; }
+  // 글자 수정 on the PDF's own text: rewrite the page itself (app.js does it; falls back to the cover box)
+  if (a._fix && isNew) {
+    const fix = a._fix; delete a._fix;
+    renderPage(page);
+    emit('textedit', { page, box: fix, text, fallback: () => {
+      let r = fitRect(page, styled, text);
+      r = [Math.min(r[0], a.base[0]), Math.min(r[1], a.base[1]), Math.max(r[2], a.base[2]), Math.max(r[3], a.base[3])];
+      commit(() => { a.rect = r; a.text = text; a.color = color; a.fontSize = style.fontSize; if (style.bold) a.bold = true; else delete a.bold; a.modified = Date.now(); pageAnns(page).push(a); }, page);
+    } });
+    return;
+  }
   if (!text && a.cover) {
     commit(() => { a.text = ''; a.rect = a.base || a.rect; a.modified = Date.now(); if (isNew) pageAnns(page).push(a); }, page);
     return;
@@ -1079,6 +1103,7 @@ async function fixTextAt(p, vp, pt) {
     }
   }
   const a = newAnn('freetext', { rect: [...rect], base: [...rect], fontSize: fs, color: ink, cover: bg, pad, rot: vp.rotation, opacity: 1, text, ...(bold ? { bold: true } : {}) });
+  a._fix = { x0, x1, y: base, fs: hit.fs, orig: text };
   startEdit(p, a, true);
   if (editing) { editing.autoW = Math.max(20, (vp.width - rectToV(vp, rect)[0]) / vp.scale - 4); placeEditor(); }
 }

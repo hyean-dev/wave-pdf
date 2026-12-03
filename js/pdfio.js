@@ -477,7 +477,7 @@ function hb() {
     .catch((e) => { hbP = null; throw e; }));
 }
 /** Subset a TTF to the given characters with HarfBuzz (pdf-lib's own subsetter breaks Hangul glyphs) */
-async function subsetFont(fontBuf, chars) {
+export async function subsetFont(fontBuf, chars) {
   const E = await hb();
   const font = new Uint8Array(fontBuf);
   const ptr = E.malloc(font.length);
