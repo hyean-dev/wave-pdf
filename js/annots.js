@@ -54,6 +54,12 @@ function step(from, to) {
   to.push(snap()); S.annots = JSON.parse(e);
   deselect(false); changed('all');
 }
+/** remove every annotation in the document (one undo step) */
+export function clearAll() {
+  if (editing) finishEdit();
+  commit(() => { S.annots = S.annots.map(() => []); }, 'all');
+  deselect(false);
+}
 export function undo() { step(undoStack, redoStack); }
 export function redo() { step(redoStack, undoStack); }
 

@@ -16,7 +16,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.28.0';
+const APP_VERSION = '1.28.1';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -726,6 +726,14 @@ async function swapBase(bytes) {
 }
 on('swapbase', (bytes) => { swapBase(bytes); });
 
+async function clearAllAnnots() {
+  const n = AN.allAnnotations().length;
+  if (!n) return toast('지울 주석이 없어요');
+  if (!(await confirmDialog(`이 문서의 주석 ${n}개를 모두 지울까요? (Ctrl+Z로 되돌릴 수 있어요)`, '모두 삭제', true))) return;
+  AN.clearAll();
+  toast(`주석 ${n}개를 지웠어요`);
+}
+
 // ---------------- page editor ----------------
 function pageEditor(mergeNow = false) {
   if (!S.pdfDoc) return toast('먼저 PDF를 여세요');
@@ -780,6 +788,7 @@ function openMenu() {
     NV.NATIVE || navigator.canShare ? menuItem('share', NV.NATIVE ? '다른 앱으로 보내기 (드라이브에 올리기 등)' : '다른 앱으로 공유', shareFile, { disabled: !has }) : null,
     el('div', { class: 'menu-sep' }),
     NV.NATIVE ? null : menuItem('printer', '인쇄', printDoc, { disabled: !has, hint: 'Ctrl+P' }),
+    menuItem('trash', '주석 모두 삭제', clearAllAnnots, { disabled: !has || !AN.allAnnotations().length }),
     menuItem('layers', '페이지 편집 (회전·삭제·순서)', () => pageEditor(), { disabled: !has }),
     menuItem('merge', 'PDF 합치기', () => pageEditor(true), { disabled: !has }),
     menuItem('lock', S.password ? '암호 변경/해제' : '암호 걸기', setPassword, { disabled: !has }),
@@ -1013,7 +1022,8 @@ async function renderPanel() {
     const list = el('div', { class: 'an-list' });
     list.append(el('div', { class: 'an-tools' },
       el('span', { class: 'muted small' }, `주석 ${all.length}개`),
-      el('button', { class: 'btn small', onclick: copyAllComments }, '목록 복사')));
+      el('button', { class: 'btn small', onclick: copyAllComments }, '목록 복사'),
+      el('button', { class: 'btn small danger', onclick: clearAllAnnots }, '모두 삭제')));
     let lastP = -1;
     for (const { p, a } of all) {
       if (p !== lastP) { list.append(el('div', { class: 'an-page' }, `${p + 1}쪽`)); lastP = p; }
