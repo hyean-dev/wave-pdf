@@ -39,7 +39,29 @@ async function readPath(path) {
 export async function onDesktopFiles(fn) {
   if (!DESKTOP) return;
   const go = async (paths) => { for (const p of paths || []) { try { await fn(await readPath(p)); } catch (e) { fn(null, e.message || String(e)); } } };
-  await T.event.listen('files-opened', (e) => go(e.payload));
+  // every open window hears "files-opened": only the one used last opens the file (others ignore it)
+  const me = T.webviewWindow.getCurrentWebviewWindow().label;
+  const mark = () => { try { localStorage.setItem('waveFocusWin', me); } catch {} };
+  window.addEventListener('focus', mark);
+  window.addEventListener('pointerdown', mark, true);
+  if (document.hasFocus()) mark();
+  window.addEventListener('beforeunload', () => { try { if (localStorage.getItem('waveFocusWin') === me) localStorage.removeItem('waveFocusWin'); } catch {} });
+  const mine = async () => {
+    let last = null;
+    try { last = localStorage.getItem('waveFocusWin'); } catch {}
+    if (last && (await T.webviewWindow.WebviewWindow.getByLabel(last).catch(() => null))) return last === me;
+    // nobody marked (or that window is gone): the main window takes it, or the first one if there's no main
+    if (me === 'main') return true;
+    if (await T.webviewWindow.WebviewWindow.getByLabel('main').catch(() => null)) return false;
+    const all = await T.webviewWindow.getAllWebviewWindows();
+    return all[0]?.label === me;
+  };
+  await T.event.listen('files-opened', async (e) => {
+    if (!(await mine())) return;
+    const w = T.webviewWindow.getCurrentWebviewWindow();
+    w.unminimize?.().catch(() => {}); w.setFocus?.().catch(() => {});
+    go(e.payload);
+  });
   go(await T.core.invoke('take_opened'));
 }
 export const writePath = (path, bytes) => T.core.invoke('write_file', bytes, { headers: { 'x-path': hex(path) } });
