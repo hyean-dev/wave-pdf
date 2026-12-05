@@ -16,7 +16,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.29.2';
+const APP_VERSION = '1.29.3';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -928,6 +928,19 @@ function printerField() {
   return el('div', { class: 'field' }, el('span', {}, 'PC 프린터'), row, info);
 }
 
+/** save every tab with unsaved changes (going through them one by one); true if nothing is left unsaved */
+async function saveAllDirty() {
+  const back = activeTab;
+  for (const t of [...tabs]) {
+    if (!stOf(t).dirty) continue;
+    if (t !== activeTab) await switchTab(t);
+    try { await save(); } catch (e) { toast(e.message || String(e)); }
+    if (S.dirty) return false;
+  }
+  if (back && back !== activeTab && tabs.includes(back)) await switchTab(back);
+  return !tabs.some((x) => stOf(x).dirty);
+}
+
 // 업데이트 확인: compare with the version on the server; if newer, download the new files and restart
 const verNum = (v) => v.split('.').map(Number).reduce((a, x) => a * 1000 + (x || 0), 0);
 async function checkUpdate(btn) {
@@ -937,7 +950,12 @@ async function checkUpdate(btn) {
     const v = (t.match(/wavepdf-v([\d.]+)/) || [])[1];
     if (!v) throw new Error('버전 정보를 못 읽었어요');
     if (verNum(v) <= verNum(APP_VERSION)) { btn.textContent = '최신 버전이에요'; return; }
-    if ((S.dirty || tabs.some((x) => stOf(x).dirty)) && !(await confirmDialog(`새 버전 v${v}이 있어요. 저장 안 한 변경이 있는데, 그래도 지금 다시 시작할까요?`))) { btn.disabled = false; btn.textContent = '업데이트 확인'; return; }
+    if (S.dirty || tabs.some((x) => stOf(x).dirty)) {
+      const choice = await modal({ title: `새 버전 v${v}이 있어요. 저장 안 한 변경이 있어요.`, buttons: [
+        { label: '취소', value: null }, { label: '저장 안 하고 다시 시작', value: 'skip', danger: true }, { label: '저장하고 다시 시작', value: 'save', primary: true }] });
+      if (!choice) { btn.disabled = false; btn.textContent = '업데이트 확인'; return; }
+      if (choice === 'save' && !(await saveAllDirty())) { btn.disabled = false; btn.textContent = '업데이트 확인'; toast('저장이 끝나지 않아서 다시 시작하지 않았어요'); return; }
+    }
     btn.textContent = `v${v} 받는 중…`;
     persistState.flush();
     const core = (t.match(/CORE = \[([\s\S]*?)\];/) || [])[1] || '';
