@@ -1,6 +1,7 @@
 // Pen stroke auto-correction: straight line, ellipse, arrow. All coordinates are PDF points ([[x,y],...]).
 const dist = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const pathLen = (p) => { let l = 0; for (let i = 1; i < p.length; i++) l += dist(p[i - 1], p[i]); return l; };
+const distToLine = (q, a, b) => Math.abs((b[0] - a[0]) * (a[1] - q[1]) - (a[0] - q[0]) * (b[1] - a[1])) / (dist(a, b) || 1);
 function maxDev(p, a, b) {
   const d = dist(a, b) || 1;
   let m = 0;
@@ -42,6 +43,9 @@ export function recognize(p) {
       return { kind: 'arrow', a, b };
     }
   }
+  // --- check mark (✓): short stroke down, sharp turn at the bottom, longer stroke up ---
+  const chk = checkFrom(p);
+  if (chk) return chk;
   // --- rectangle: closed stroke with four clear corners (each turning ~90°), so a quickly drawn box with
   //     slightly rounded or uneven corners still counts; a round shape has no corners and stays an ellipse ---
   const box = rectFromCorners(p);
@@ -62,6 +66,22 @@ export function recognize(p) {
     if (dev / p.length < 0.2 && sect.size >= 11) return { kind: 'ellipse', cx, cy, rx, ry };
   }
   return null;
+}
+
+function checkFrom(p) {
+  const n = p.length - 1;
+  if (n < 4 || pathLen(p) < 16) return null;
+  let k = 0, best = -1;
+  for (let i = 1; i < n; i++) { const d = distToLine(p[i], p[0], p[n]); if (d > best) { best = d; k = i; } }
+  const A = p[0], V = p[k], B = p[n];
+  const l1 = dist(A, V), l2 = dist(V, B);
+  if (l1 < 5 || l2 < 10 || l1 > l2 * 0.9 || l1 < l2 * 0.15) return null;   // first arm the shorter one
+  if (!(V[1] < A[1] && V[1] < B[1] + 2)) return null;                       // turn at the bottom (PDF y grows up)
+  const legOk = (q, a, b) => { const D = dist(a, b); return D / pathLen(q) >= 0.85 && maxDev(q, a, b) <= Math.max(2.5, 0.12 * D); };
+  if (!legOk(p.slice(0, k + 1), A, V) || !legOk(p.slice(k), V, B)) return null;
+  const ang = Math.acos(((A[0] - V[0]) * (B[0] - V[0]) + (A[1] - V[1]) * (B[1] - V[1])) / (l1 * l2)) * 180 / Math.PI;
+  if (ang < 35 || ang > 130) return null;
+  return { kind: 'check', pts: [A, V, B] };
 }
 
 function waveFrom(p) {
