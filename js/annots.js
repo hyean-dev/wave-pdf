@@ -510,11 +510,75 @@ function nearestChar(chars, p, maxD = Infinity) {
   }
   return bd <= maxD ? best : -1;
 }
-function selLines(chars, i0, i1) {
+/** Characters picked by a drag from i0 to i1. When the drag goes down several lines inside one column (a table
+ *  cell, one side of a two-column page), text from neighbouring cells on those lines is left out. Cells are told
+ *  apart by a wide gap or by a ruled line drawn between the words (looked up on the rendered page). */
+function selChars(chars, i0, i1, pv, vp) {
+  const span = chars.slice(i0, i1 + 1);
+  const a = chars[i0], b = chars[i1];
+  const sameLine = (c, d) => Math.abs((c.y1 + c.y2) / 2 - (d.y1 + d.y2) / 2) < Math.max(c.y2 - c.y1, d.y2 - d.y1) * 0.45;
+  if (!a || !b || sameLine(a, b)) return span;
+  const border = ruleFinder(pv, vp);
+  /** run (piece of a line between cell borders) containing chars[i], as [x1, x2] */
+  const runOf = (i) => {
+    let l = i, r = i;
+    const h = chars[i].y2 - chars[i].y1;
+    const split = (c, d) => d.x1 - c.x2 > h * 2.5 || (d.x1 - c.x2 > h * 0.15 && border(c, d));
+    while (l > 0 && sameLine(chars[l - 1], chars[i]) && !split(chars[l - 1], chars[l])) l--;
+    while (r < chars.length - 1 && sameLine(chars[r + 1], chars[i]) && !split(chars[r], chars[r + 1])) r++;
+    return [chars[l].x1, chars[r].x2, l, r];
+  };
+  const ra = runOf(i0), rb = runOf(i1);
+  const overlap = (e, f) => Math.min(e[1], f[1]) - Math.max(e[0], f[0]);
+  if (overlap(ra, rb) <= 0) return span; // start and end in different columns: the user means across
+  const col = [Math.min(ra[0], rb[0]), Math.max(ra[1], rb[1])];
+  const keep = new Array(chars.length).fill(false);
+  for (let i = i0; i <= i1;) {
+    const r = runOf(i);
+    const inCol = overlap(r, col) >= (r[1] - r[0]) * 0.5;
+    for (let k = Math.max(i, r[2]); k <= Math.min(i1, r[3]); k++) keep[k] = inCol;
+    i = Math.max(i + 1, r[3] + 1);
+  }
+  return span.filter((_, k) => keep[i0 + k]);
+}
+/** is there a drawn vertical line (table border) in the gap between two characters? */
+function ruleFinder(pv, vp) {
+  const cv = pv?.div.querySelector('.canvasWrapper canvas');
+  if (!cv || !vp) return () => false;
+  let g2;
+  try { g2 = cv.getContext('2d', { willReadFrequently: true }); } catch { return () => false; }
+  const k = cv.width / vp.width;
+  const cacheKey = `${cv.width}x${cv.height}`;
+  if (pv._rules?.key !== cacheKey) pv._rules = { key: cacheKey, m: new Map() };
+  const memo = pv._rules.m;
+  return (c, d) => {
+    const mk = `${c.x2.toFixed(1)},${d.x1.toFixed(1)},${c.y1.toFixed(1)}`;
+    if (memo.has(mk)) return memo.get(mk);
+    const v = look(c, d); memo.set(mk, v); return v;
+  };
+  function look(c, d) {
+    try {
+      const x = Math.floor(c.x2 * k), w = Math.max(1, Math.ceil(d.x1 * k) - x);
+      const y = Math.floor(Math.min(c.y1, d.y1) * k), h = Math.max(2, Math.ceil(Math.max(c.y2, d.y2) * k) - y);
+      if (w > 400 || h > 400) return false;
+      const px = g2.getImageData(x, y, w, h).data;
+      const lum = (i) => 0.3 * px[i] + 0.59 * px[i + 1] + 0.11 * px[i + 2];
+      let bg = 0;
+      for (let i = 0; i < px.length; i += 4) bg = Math.max(bg, lum(i));
+      for (let cx = 0; cx < w; cx++) {
+        let dark = 0;
+        for (let cy = 0; cy < h; cy++) if (bg - lum((cy * w + cx) * 4) > 35) dark++;
+        if (dark >= h * 0.85) return true;
+      }
+    } catch {}
+    return false;
+  }
+}
+function selLines(chars, i0, i1, pv, vp) {
   const lines = [];
   let cur = null;
-  for (let i = i0; i <= i1; i++) {
-    const c = chars[i];
+  const pick = selChars(chars, i0, i1, pv, vp);
+  for (const c of pick) {
     const h = c.y2 - c.y1, cy = (c.y1 + c.y2) / 2;
     if (cur && Math.abs(cy - cur.cy) < Math.max(h, cur.h) * 0.5 && c.x1 >= cur.x2 - h * 0.6 && c.x1 - cur.x2 < h * 2.5) {
       if (c.n !== cur.lastN && c.x1 - cur.x2 > h * 0.15 && !/\s$/.test(cur.text)) cur.text += ' ';
@@ -883,13 +947,13 @@ function onUp(e) {
 function drawTextSel() {
   const g = gesture;
   const [i0, i1] = g.i0 <= g.i1 ? [g.i0, g.i1] : [g.i1, g.i0];
-  const lines = selLines(g.chars, i0, i1);
+  const lines = selLines(g.chars, i0, i1, g.pv, g.vp);
   g.temp.replaceChildren(...lines.map((l) => svgEl('rect', { x: l.x1, y: l.y1, width: l.x2 - l.x1, height: l.y2 - l.y1, fill: 'rgba(30,136,229,0.28)' })));
 }
 
 function finishTextSel(g) {
   const [i0, i1] = g.i0 <= g.i1 ? [g.i0, g.i1] : [g.i1, g.i0];
-  const lines = selLines(g.chars, i0, i1);
+  const lines = selLines(g.chars, i0, i1, g.pv, g.vp);
   if (!lines.length) return;
   const rects = lines.map((l) => rectToPdf(g.vp, [l.x1, l.y1, l.x2, l.y2]));
   const quote = lines.map((l) => l.text.trim()).join('\n');
