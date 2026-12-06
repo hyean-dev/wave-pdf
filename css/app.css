@@ -91,6 +91,8 @@ body.panel-open #viewerContainer { left: 300px; }
 .ann-wrap .ann .hit { pointer-events: stroke; }
 .ann-html { position: absolute; inset: 0; pointer-events: none; }
 .ann-ft { position: absolute; pointer-events: auto; cursor: pointer; }
+/* the hand cursor only means "click to select" with the move tool; with a drawing tool keep that tool's cursor */
+#viewerContainer:not([data-tool="hand"]) .ann-wrap .ann, #viewerContainer:not([data-tool="hand"]) .ann-ft { cursor: inherit; }
 .ft-inner, .ft-editor {
   font-family: "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
   line-height: 1.25; white-space: pre-wrap; overflow-wrap: anywhere; word-break: normal;
