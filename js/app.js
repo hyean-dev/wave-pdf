@@ -16,7 +16,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.29.6';
+const APP_VERSION = '1.29.7';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -638,6 +638,17 @@ async function autoSave() {
     console.warn('autosave', e);
     setStatus('자동 저장 실패 · 저장 버튼', true);
   } finally { autoBusy = false; }
+}
+// a PDF that just came from the "Wave PDF" printer: name it after the document and ask where to keep it
+async function askWhereToSavePrint() {
+  try {
+    const md = await S.pdfDoc.getMetadata();
+    const t = (md?.info?.Title || '').replace(/\.(xlsx?|docx?|pptx?|hwpx?|txt|html?)$/i, '').replace(/[\\/:*?"<>|]+/g, ' ').trim();
+    if (t) { S.fileName = t + '.pdf'; updateTitle(); }
+  } catch {}
+  const v = await modal({ title: '인쇄한 PDF를 어디에 저장할까요?', body: el('div', { class: 'muted small' }, `지금은 문서\\Wave PDF 인쇄 폴더에 임시로 들어가 있어요. 저장 위치를 고르면 "${S.fileName}"으로 저장돼요.`),
+    buttons: [{ label: '나중에', value: null }, { label: '저장 위치 고르기', value: 'pick', primary: true }] });
+  if (v === 'pick') saveToDevice().catch((e) => toast(e.message || String(e)));
 }
 async function saveToDevice(pre) {
   if (NV.NATIVE) {
@@ -1385,9 +1396,11 @@ $('#wlDrive').onclick = openDrive;
 if (NV.DESKTOP) {
   $('#wlDrive').remove();
   document.body.classList.add('desktop');
-  NV.onDesktopFiles((f, err) => {
+  NV.onDesktopFiles(async (f, err) => {
     if (!f) return toast('파일을 열 수 없어요: ' + err);
-    openBytes(f.bytes, f.name, { type: 'path', path: f.path }, { target: S.pdfDoc ? 'tab' : undefined });
+    const printed = /[\\/]인쇄 \d{4}-\d\d-\d\d \d{6}( \(\d+\))?\.pdf$/.test(f.path || '');
+    const ok = await openBytes(f.bytes, f.name, { type: 'path', path: f.path }, { target: S.pdfDoc ? 'tab' : undefined });
+    if (ok && printed) askWhereToSavePrint();
   });
 }
 if (NV.NATIVE) {
