@@ -16,7 +16,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.29.4';
+const APP_VERSION = '1.29.5';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -941,6 +941,30 @@ async function saveAllDirty() {
   return !tabs.some((x) => stOf(x).dirty);
 }
 
+/** keep every open tab (file, annotations, unsaved changes, page) so the restarted app reopens them */
+async function saveTabsForRestart() {
+  const list = tabs.map((t) => {
+    const st = stOf(t);
+    if (!st.baseBytes) return null;
+    const view = t === activeTab ? VW.getView() : t.view;
+    return { st: { ...pickDoc(st), pdfDoc: null, outlineDoc: null }, page: view?.page || 1, active: t === activeTab };
+  }).filter(Boolean);
+  if (list.length) await idbSet('restartTabs', { t: Date.now(), list }).catch((e) => console.warn('restart tabs', e));
+}
+async function restoreTabsAfterRestart() {
+  const rt = await idbGet('restartTabs').catch(() => null);
+  if (!rt) return false;
+  await idbDel('restartTabs').catch(() => {});
+  if (Date.now() - rt.t > 10 * 60 * 1000 || !rt.list?.length) return false;
+  let active = null;
+  for (const x of rt.list) {
+    await openState(x.st, x.page);
+    if (x.active) active = activeTab;
+  }
+  if (active && active !== activeTab) await switchTab(active);
+  return tabs.length > 0;
+}
+
 // 업데이트 확인: compare with the version on the server; if newer, download the new files and restart
 const verNum = (v) => v.split('.').map(Number).reduce((a, x) => a * 1000 + (x || 0), 0);
 async function checkUpdate(btn) {
@@ -958,6 +982,7 @@ async function checkUpdate(btn) {
     }
     btn.textContent = `v${v} 받는 중…`;
     persistState.flush();
+    await saveTabsForRestart();
     const core = (t.match(/CORE = \[([\s\S]*?)\];/) || [])[1] || '';
     const files = (core.match(/'[^']+'/g) || []).map((q) => q.slice(1, -1)).filter((f) => /^(js|css)\/|index\.html|^\.\/$/.test(f));
     await Promise.all(files.map((f) => fetch(f, { cache: 'reload' }).catch(() => {})));
@@ -1522,6 +1547,8 @@ if ('launchQueue' in window) {
       }
     } catch (e) { console.warn(e); }
   }
+  // just restarted for an update: bring back the tabs that were open
+  if (!incoming && !S.pdfDoc && (await restoreTabsAfterRestart())) return;
   await new Promise((r) => setTimeout(r, 250));
   if (incoming || S.pdfDoc) return;
   // don't auto-restore (a stuck restore would block the app); offer it on the welcome screen
