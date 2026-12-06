@@ -139,43 +139,86 @@ fn set_autostart(on: bool) {
 }
 
 static WATCHING: AtomicBool = AtomicBool::new(false);
+/** a small diary in %LOCALAPPDATA%\WavePDF\print.log, so a print that doesn't open can be traced */
+fn plog(msg: &str) {
+    use std::io::Write;
+    let p = local_dir().join("print.log");
+    if std::fs::metadata(&p).map(|m| m.len() > 200_000).unwrap_or(false) {
+        let _ = std::fs::remove_file(&p);
+    }
+    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&p) {
+        let _ = writeln!(f, "{} [{}] {}", chrono::Local::now().format("%Y-%m-%d %H:%M:%S"), std::process::id(), msg);
+    }
+}
+/** move the finished print out of the spool spot; Documents first, our own folder if Windows refuses */
+fn take_print(f: &PathBuf) -> Option<PathBuf> {
+    let stamp = chrono::Local::now().format("%Y-%m-%d %H%M%S").to_string();
+    for dir in [out_dir(), local_dir().join("인쇄")] {
+        if let Err(e) = std::fs::create_dir_all(&dir) {
+            plog(&format!("폴더 만들기 실패 {}: {}", dir.display(), e));
+            continue;
+        }
+        let mut dest = dir.join(format!("인쇄 {}.pdf", stamp));
+        let mut i = 2;
+        while dest.exists() {
+            dest = dir.join(format!("인쇄 {} ({}).pdf", stamp, i));
+            i += 1;
+        }
+        match std::fs::rename(f, &dest) {
+            Ok(_) => return Some(dest),
+            Err(e) => plog(&format!("옮기기 실패 → {}: {}", dest.display(), e)),
+        }
+        match std::fs::copy(f, &dest) {
+            Ok(_) => {
+                if let Err(e) = std::fs::remove_file(f) {
+                    plog(&format!("원본 지우기 실패: {}", e));
+                }
+                return Some(dest);
+            }
+            Err(e) => plog(&format!("복사 실패 → {}: {}", dest.display(), e)),
+        }
+    }
+    None
+}
 fn watch_prints(app: AppHandle) {
     if WATCHING.swap(true, Ordering::SeqCst) {
         return;
     }
+    plog("인쇄 대기 시작");
     std::thread::spawn(move || {
         let f = spool_file();
         let mut last: Option<(u64, SystemTime)> = None;
         let mut handled: Option<SystemTime> = None;
+        let mut failed_at: Option<SystemTime> = None;
         loop {
             std::thread::sleep(Duration::from_millis(800));
-            if !printer_on() {
-                continue;
-            }
-            let now = std::fs::metadata(&f).ok().and_then(|m| Some((m.len(), m.modified().ok()?)));
-            // take it once the size has stopped changing (the print job is finished)
-            if let (Some(cur), Some(prev)) = (now, last) {
-                if cur == prev && cur.0 > 0 && handled != Some(cur.1) {
-                    let dir = out_dir();
-                    let _ = std::fs::create_dir_all(&dir);
-                    let mut dest = dir.join(chrono::Local::now().format("인쇄 %Y-%m-%d %H%M%S.pdf").to_string());
-                    let mut i = 2;
-                    while dest.exists() {
-                        dest = dir.join(chrono::Local::now().format(&format!("인쇄 %Y-%m-%d %H%M%S ({}).pdf", i)).to_string());
-                        i += 1;
-                    }
-                    let moved = std::fs::rename(&f, &dest).is_ok()
-                        || (std::fs::copy(&f, &dest).is_ok() && {
-                            let _ = std::fs::remove_file(&f);
-                            true
-                        });
-                    if moved {
-                        handled = Some(cur.1);
-                        open_files(&app, vec![dest.display().to_string()]);
+            let step = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                if !printer_on() {
+                    return;
+                }
+                let now = std::fs::metadata(&f).ok().and_then(|m| Some((m.len(), m.modified().ok()?)));
+                // take it once the size has stopped changing (the print job is finished)
+                if let (Some(cur), Some(prev)) = (now, last) {
+                    if cur == prev && cur.0 > 0 && handled != Some(cur.1) && failed_at != Some(cur.1) {
+                        plog(&format!("새 인쇄 발견 ({} bytes)", cur.0));
+                        match take_print(&f) {
+                            Some(dest) => {
+                                handled = Some(cur.1);
+                                plog(&format!("저장: {}", dest.display()));
+                                open_files(&app, vec![dest.display().to_string()]);
+                            }
+                            None => {
+                                failed_at = Some(cur.1); // don't hammer it; a new print (new time) tries again
+                                plog("옮기지 못함");
+                            }
+                        }
                     }
                 }
+                last = now;
+            }));
+            if step.is_err() {
+                plog("대기 중 오류(panic) — 계속 대기");
             }
-            last = now;
         }
     });
 }
@@ -277,8 +320,11 @@ fn main() {
             if !background {
                 make_main(&h);
             }
+            plog(&format!("시작 (background={}, printer_on={})", background, printer_on()));
             if printer_on() {
-                let _ = make_tray(&h);
+                if let Err(e) = make_tray(&h) {
+                    plog(&format!("트레이 실패: {}", e));
+                }
                 watch_prints(h);
             }
             Ok(())
