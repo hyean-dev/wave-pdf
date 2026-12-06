@@ -16,7 +16,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.29.7';
+const APP_VERSION = '1.29.8';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -276,7 +276,16 @@ function cycleTab(d) {
 async function closeTab(t, { force = false } = {}) {
   if (!t || switching) return false;
   const st = stOf(t);
-  if (!force && st.dirty && !(await confirmDialog(`"${st.fileName}"에 저장하지 않은 변경사항이 있어요. 닫을까요?`, '닫기', true))) return false;
+  if (!force && st.dirty) {
+    const v = await modal({ title: `"${st.fileName}"에 저장하지 않은 변경사항이 있어요.`, buttons: [
+      { label: '취소', value: null }, { label: '저장 안 하고 닫기', value: 'drop', danger: true }, { label: '저장하고 닫기', value: 'save', primary: true }] });
+    if (!v) return false;
+    if (v === 'save') {
+      if (t !== activeTab) await switchTab(t);
+      try { await save(); } catch (e) { toast(e.message || String(e)); }
+      if (stOf(t).dirty) { toast('저장이 끝나지 않아서 닫지 않았어요'); return false; }
+    }
+  }
   const i = tabs.indexOf(t);
   if (i < 0) return false;
   tabs.splice(i, 1);
