@@ -60,30 +60,36 @@ export async function autoOutline(doc, onProgress = () => {}) {
   for (let p = 0; p < n; p++) {
     const pageChars = new Map();
     const tc = await (await doc.getPage(p + 1)).getTextContent();
-    let cur = null;
-    const pageLines = [];
+    // gather the pieces, then build lines by position (some PDFs, e.g. from 한글, store a line's pieces out of
+    // order: "대출개요" before "1.")
+    const items = [];
     for (const it of tc.items) {
       const s = it.str;
-      if (!s || !s.trim()) { if (it.hasEOL && cur) { pageLines.push(cur); cur = null; } continue; }
+      if (!s || !s.trim()) continue;
       const t = it.transform;
       if (Math.abs(t[1]) > 0.01 || Math.abs(t[2]) > 0.01) continue; // skip rotated text
       const size = Math.round(Math.abs(t[3]) * 2) / 2;
-      const y = t[5];
-      if (cur && Math.abs(cur.y - y) < Math.max(cur.size, size) * 0.5) {
-        const gap = t[4] - cur.endX;
-        cur.text += (gap > size * 0.25 ? ' ' : '') + s;
-        if (gap > cur.maxGap) cur.maxGap = gap;
-        cur.size = Math.max(cur.size, size);
-        cur.endX = t[4] + it.width;
-      } else {
-        if (cur) pageLines.push(cur);
-        cur = { page: p, y, size, text: s, endX: t[4] + it.width, maxGap: 0 };
-      }
+      items.push({ s, x: t[4], y: t[5], w: it.width, size });
       sizeChars.set(size, (sizeChars.get(size) || 0) + s.length);
       pageChars.set(size, (pageChars.get(size) || 0) + s.length);
-      if (it.hasEOL) { pageLines.push(cur); cur = null; }
     }
-    if (cur) pageLines.push(cur);
+    items.sort((a, b) => b.y - a.y || a.x - b.x);
+    const rows = [];
+    for (const it of items) {
+      const r = rows[rows.length - 1];
+      if (r && Math.abs(r.y - it.y) < Math.max(r.size, it.size) * 0.5) { r.items.push(it); r.size = Math.max(r.size, it.size); }
+      else rows.push({ y: it.y, size: it.size, items: [it] });
+    }
+    const pageLines = rows.map((r) => {
+      r.items.sort((a, b) => a.x - b.x);
+      let text = '', endX = null, maxGap = 0;
+      for (const it of r.items) {
+        if (endX != null) { const gap = it.x - endX; if (gap > maxGap) maxGap = gap; if (gap > it.size * 0.25) text += ' '; }
+        text += it.s;
+        endX = Math.max(endX ?? -Infinity, it.x + it.w);
+      }
+      return { page: p, y: r.y, size: r.size, text, endX, maxGap };
+    });
     let pb = 0, pbc = -1, tot = 0;
     for (const [sz, c] of pageChars) { tot += c; if (c > pbc) { pbc = c; pb = sz; } }
     // only plain pages (one body size + a title, like a printed sheet) are rescaled; slides mix many sizes
@@ -169,10 +175,15 @@ export async function autoOutline(doc, onProgress = () => {}) {
   // too many headings → keep only the two largest clusters
   if (cands.length > Math.max(60, n * 4) && clusters.length > 2) cands = cands.filter((c) => levelOf(c.size) < 2);
 
+  // same-size numbered headings nest by numbering style, from big to small:
+  // e.g. "1." → "(1)" → "①" / "1)" / "가." (Korean reports)
+  const numStyle = (t) => (/^\d{1,2}\.\s/.test(t) ? 'd' : /^\(\d{1,2}\)/.test(t) ? 'p' : /^[①-⑳]/.test(t) ? 'c' : /^\d{1,2}\)/.test(t) ? 'r' : /^[가-하]\s*[.)]/.test(t) ? 'k' : null);
   return normalizeLevels(cands.map((c) => {
     let level = levelOf(c.size);
     const m = c.text.match(/^(\d{1,2}(?:\.\d{1,2}){1,3})/); // 1.2 / 1.2.3 → deeper
     if (m && clusters.length < 2) level = Math.min(2, m[1].split('.').length - 1);
+    const st = numStyle(c.text);
+    if (st && level > 0) level = Math.min(2, level + (st === 'c' || st === 'r' || st === 'k' ? 1 : 0));
     return { title: c.text.slice(0, 120), page: c.page, top: Math.round(c.y + c.size * 1.1), level };
   }));
 }
