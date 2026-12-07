@@ -216,7 +216,19 @@ export async function prepare(bytes, askPassword) {
       }
     } else {
       // try to repair with qpdf
-      data = await qpdf(bytes, []);
+      try { data = await qpdf(bytes, []); }
+      catch (e2) {
+        // explain in plain words what's wrong with the file instead of qpdf's message
+        const head = new TextDecoder('latin1').decode(bytes.subarray(0, 1024));
+        const kb = Math.max(1, Math.round(bytes.length / 1024));
+        const tail = new TextDecoder('latin1').decode(bytes.subarray(Math.max(0, bytes.length - 2048)));
+        let why;
+        if (!bytes.length) why = '파일이 비어 있어요 (0 바이트). 아직 다 받아지지 않았거나, 클라우드에만 있고 PC에 내려받아지지 않은 파일일 수 있어요.';
+        else if (!head.includes('%PDF')) why = `PDF 파일이 아니에요 (${kb}KB${/<html|<!doctype/i.test(head) ? ', 웹페이지 내용' : ''}). 확장자만 .pdf이거나, 다운로드가 오류 페이지로 받아진 것 같아요.`;
+        else if (!/%%EOF/.test(tail)) why = `파일 끝부분이 잘려 있어요 (${kb}KB까지만 있음). 저장이나 다운로드·동기화가 끝나기 전에 열었을 수 있어요. 잠시 뒤 다시 열어보거나 원본을 다시 받아줘.`;
+        else why = `PDF 구조가 손상돼서 고칠 수 없어요 (${kb}KB).`;
+        const err = new Error(why); err.cause = e2; throw err;
+      }
     }
     doc = await PDFDocument.load(data, { updateMetadata: false });
   }
