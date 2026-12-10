@@ -16,7 +16,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.30.0';
+const APP_VERSION = '1.31.0';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -142,8 +142,13 @@ function renderToolOptions() {
   if (t === 'note') parts.push(swatchRow('note', CFG.note));
   if (t === 'pen' || t === 'marker') {
     const cb = el('input', { type: 'checkbox', checked: CFG.snap !== false });
-    cb.addEventListener('change', () => { CFG.snap = cb.checked; saveCfg(); });
+    cb.addEventListener('change', () => { CFG.snap = cb.checked; saveCfg(); renderToolOptions(); });
     parts.push(el('label', { class: 'check', title: '반듯하게 그은 선, 동그라미, 화살표를 깔끔한 모양으로 바꿔요. 되돌리기(Ctrl+Z)를 한 번 누르면 손으로 그린 모양으로 돌아가요' }, cb, ' 자동 보정'));
+    if (CFG.snap !== false) {
+      const sty = el('div', { class: 'seg small', title: '정확하게: 자로 그린 듯 완벽한 모양 / 자연스럽게: 그린 선을 살려 연필로 또박또박 그린 것처럼 다듬어요' });
+      [['exact', '정확하게'], ['natural', '자연스럽게']].forEach(([v, l]) => sty.append(el('button', { class: `seg-btn ${(CFG.snapStyle || 'exact') === v ? 'on' : ''}`, onclick: () => { CFG.snapStyle = v; saveCfg(); renderToolOptions(); } }, l)));
+      parts.push(el('div', { class: 'opt-slider' }, el('span', {}, '보정 방식'), sty));
+    }
     const stab = el('div', { class: 'seg small', title: '손떨림 보정: 펜이 살짝 흔들려도 선이 매끄럽게 나와요. 강하게 할수록 선이 펜을 조금 늦게 따라와요' });
     ['끔', '약', '강'].forEach((l, i) => stab.append(el('button', { class: `seg-btn ${(CFG.stab ?? 1) === i ? 'on' : ''}`, onclick: () => { CFG.stab = i; saveCfg(); renderToolOptions(); } }, l)));
     parts.push(el('div', { class: 'opt-slider' }, el('span', {}, '손떨림 보정'), stab));
@@ -1655,6 +1660,6 @@ if ('launchQueue' in window) {
 showDoc();
 
 // expose for debugging
-window.__wave = { S, VW, AN, openBytes, tabs, switchTab, closeTab, get activeTab() { return activeTab; } };
+window.__wave = { S, CFG, VW, AN, openBytes, tabs, switchTab, closeTab, get activeTab() { return activeTab; } };
 window.__waveReady = true;
 void emit; void idbGet;

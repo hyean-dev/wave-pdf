@@ -3,7 +3,7 @@ import { S, CFG, emit, on, PALETTE, saveCfg } from './state.js';
 import { viewer, eventBus, scrollToPoint } from './viewer.js';
 import { $, el, svgEl, uid, hexToRgb, rgbToHex, toast, modal, icon, clamp } from './util.js';
 import { underlineRect, wavyPoints, wavyWidth, arrowHead, wrapText } from './pdfio.js';
-import { recognize, ellipsePoints, headAt, stabilize } from './snap.js';
+import { recognize, ellipsePoints, headAt, stabilize, naturalShape } from './snap.js';
 
 let container;
 const MARKUP = new Set(['highlight', 'underline', 'strike']);
@@ -889,7 +889,8 @@ function onUp(e) {
       const sh = snapOn ? recognize(pp) : null;
       if (!sh || (g.tool === 'marker' && sh.kind !== 'line')) break;
       // second step, so one undo brings the hand-drawn stroke back
-      const a = sh.kind === 'arrow' ? arrow(sh.a, sh.b) : ink(sh.kind === 'wave' || sh.kind === 'check' ? sh.pts : sh.kind === 'line' ? [sh.a, sh.b] : sh.kind === 'rect' ? [[sh.x1, sh.y1], [sh.x2, sh.y1], [sh.x2, sh.y1], [sh.x2, sh.y2], [sh.x2, sh.y2], [sh.x1, sh.y2], [sh.x1, sh.y2], [sh.x1, sh.y1], [sh.x1, sh.y1]] : ellipsePoints(sh));
+      const nat = CFG.snapStyle === 'natural' ? naturalShape(pp, sh) : null;
+      const a = sh.kind === 'arrow' ? arrow(sh.a, sh.b) : nat ? ink(nat) : ink(sh.kind === 'wave' || sh.kind === 'check' ? sh.pts : sh.kind === 'line' ? [sh.a, sh.b] : sh.kind === 'rect' ? [[sh.x1, sh.y1], [sh.x2, sh.y1], [sh.x2, sh.y1], [sh.x2, sh.y2], [sh.x2, sh.y2], [sh.x1, sh.y2], [sh.x1, sh.y2], [sh.x1, sh.y1], [sh.x1, sh.y1]] : ellipsePoints(sh));
       swap(raw.id, a);
       if (sh.kind === 'line' || sh.kind === 'arrow') lastSnap = { page: g.p, id: a.id, kind: sh.kind, a: sh.a, b: sh.b, t: Date.now() };
       break;

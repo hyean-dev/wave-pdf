@@ -267,3 +267,68 @@ function rectFromCorners(p) {
   if (!level) return false;
   return { kind: 'rect', x1, y1, x2, y2 };
 }
+
+/**
+ * "자연스럽게" auto-correction: keep the hand-drawn stroke but pull it most of the way onto the recognised shape,
+ * smooth the wobble away and join the ends — like a careful pencil drawing instead of a perfect geometric figure.
+ * p = the raw stroke (PDF points), sh = recognize(p) result (line / ellipse / rect). Returns ink points or null.
+ */
+export function naturalShape(p, sh, pull = 0.7) {
+  let closed = sh.kind === 'ellipse' || sh.kind === 'rect';
+  let ideal;
+  if (sh.kind === 'line') {
+    const { a, b } = sh, vx = b[0] - a[0], vy = b[1] - a[1], L2 = vx * vx + vy * vy || 1;
+    ideal = (q) => { const t = Math.max(0, Math.min(1, ((q[0] - a[0]) * vx + (q[1] - a[1]) * vy) / L2)); return [a[0] + vx * t, a[1] + vy * t]; };
+  } else if (sh.kind === 'ellipse') {
+    const { cx, cy, rx, ry } = sh;
+    ideal = (q) => { const t = Math.atan2((q[1] - cy) / ry, (q[0] - cx) / rx); return [cx + rx * Math.cos(t), cy + ry * Math.sin(t)]; };
+  } else if (sh.kind === 'rect') {
+    const { x1, y1, x2, y2 } = sh;
+    ideal = (q) => {
+      const x = Math.max(x1, Math.min(x2, q[0])), y = Math.max(y1, Math.min(y2, q[1]));
+      const c = [[x1, y, Math.abs(q[0] - x1)], [x2, y, Math.abs(q[0] - x2)], [x, y1, Math.abs(q[1] - y1)], [x, y2, Math.abs(q[1] - y2)]];
+      c.sort((m, n) => m[2] - n[2]);
+      return [c[0][0], c[0][1]];
+    };
+  } else return null;
+  // closed: the pen usually runs past the start — cut there
+  if (closed) {
+    let k = p.length - 1, kd = dist(p[0], p[k]);
+    for (let i = Math.floor(p.length / 2); i < p.length; i++) { const d = dist(p[0], p[i]); if (d < kd) { kd = d; k = i; } }
+    p = p.slice(0, k + 1);
+  }
+  // resample at even steps
+  const L = pathLen(p), N = Math.max(16, Math.min(160, Math.round(L / 3))), step = L / N, R = [p[0]];
+  let acc = 0;
+  for (let i = 1; i < p.length; i++) {
+    let a = p[i - 1]; const b = p[i]; let d = dist(a, b);
+    while (acc + d >= step && R.length < N) { const t = (step - acc) / d; a = [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]; R.push(a); d = dist(a, b); acc = 0; }
+    acc += d;
+  }
+  if (!closed) R.push(p[p.length - 1]);
+  const n = R.length;
+  // pull toward the shape; harder near the ends so a loop closes and a line ends on its snapped endpoints
+  const P = R.map((q, i) => {
+    const e = Math.min(i, n - 1 - i) / n, f = e < 0.12 ? pull + (1 - pull) * (1 - e / 0.12) : pull;
+    const g = ideal(q);
+    return [q[0] + (g[0] - q[0]) * f, q[1] + (g[1] - q[1]) * f];
+  });
+  // smooth the remaining wobble (wraps around for a loop; a rect keeps its corners soft but present)
+  const sg = sh.kind === 'rect' ? 1.2 : 2.5, r = Math.ceil(sg * 2.5), S = [];
+  for (let i = 0; i < n; i++) {
+    let x = 0, y = 0, w = 0;
+    for (let j = -r; j <= r; j++) {
+      let k = i + j;
+      if (closed) k = ((k % n) + n) % n; else if (k < 0 || k >= n) continue;
+      const wt = Math.exp(-(j * j) / (2 * sg * sg));
+      x += P[k][0] * wt; y += P[k][1] * wt; w += wt;
+    }
+    S.push(!closed && (i === 0 || i === n - 1) ? P[i] : [x / w, y / w]);
+  }
+  if (closed) {
+    // close the loop with a short pencil-like overlap past the start
+    const over = Math.max(2, Math.round(n * 0.04));
+    for (let i = 0; i <= over; i++) S.push(S[i]);
+  }
+  return S;
+}
