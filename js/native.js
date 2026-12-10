@@ -79,3 +79,8 @@ export async function newWindow(url, { x, y, width, height }) {
 export const printerStatus = () => T.core.invoke('printer_status');
 export const installPrinter = () => T.core.invoke('install_printer');
 export const removePrinter = () => T.core.invoke('remove_printer');
+
+/** bring this app window to the front (desktop) */
+export function focusSelf() {
+  try { const w = window.__TAURI__?.webviewWindow?.getCurrentWebviewWindow(); w?.unminimize?.().catch(() => {}); w?.setFocus?.().catch(() => {}); } catch {}
+}

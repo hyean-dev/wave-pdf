@@ -16,7 +16,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.29.11';
+const APP_VERSION = '1.30.0';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -367,7 +367,7 @@ function tabDrag(t, b, e0) {
     out = isOut(e);
     ghost.style.transform = `translate(${e.clientX + 12}px, ${e.clientY + 10}px)`;
     ghost.classList.toggle('out', out);
-    ghost.dataset.hint = out ? '놓으면 새 창으로' : '';
+    ghost.dataset.hint = out ? '놓으면 새 창으로 (다른 창 탭 줄에 놓으면 합치기)' : '';
     // live reorder while over the bar
     if (!out && tabs.length > 1) {
       const others = [...bar.querySelectorAll('.tab')];
@@ -392,7 +392,13 @@ function tabDrag(t, b, e0) {
     bar.querySelectorAll('.tab.dragging').forEach((x) => x.classList.remove('dragging'));
     if (!moved) return;
     dragJustEnded = true; setTimeout(() => { dragJustEnded = false; }, 0);
-    if (e.type === 'pointerup' && isOut(e)) moveTabToWindow(t, { x: e.screenX - 80, y: e.screenY - 20 });
+    if (e.type === 'pointerup' && isOut(e)) {
+      // dropped on another Wave PDF window's tab bar → merge into it; anywhere else → new window
+      ask('hit', { sx: e.screenX, sy: e.screenY }).then((hit) => {
+        if (hit.length) giveTab(t, hit[0].from);
+        else moveTabToWindow(t, { x: e.screenX - 80, y: e.screenY - 20 });
+      });
+    }
   };
   window.addEventListener('pointermove', move);
   window.addEventListener('pointerup', end);
@@ -409,6 +415,8 @@ function tabMenu(t, anchor) {
   const go = (fn) => () => { menu.remove(); fn(); };
   const menu = el('div', { class: 'ctx-menu bm-menu' }, el('div', { class: 'bm-menu-list' },
     NV.NATIVE ? null : el('button', { class: 'menu-item', onclick: go(() => moveTabToWindow(t)) }, '새 창으로 옮기기'),
+    NV.NATIVE ? null : el('button', { class: 'menu-item', onclick: go(() => mergeMenu(t, anchor)) }, '다른 창으로 합치기'),
+    NV.NATIVE ? null : el('button', { class: 'menu-item', onclick: go(() => gatherHere()) }, '다른 창의 탭 모두 이 창으로'),
     el('button', { class: 'menu-item', onclick: go(() => closeTab(t)) }, '이 탭 닫기'),
     el('button', { class: 'menu-item', disabled: tabs.length < 2, onclick: go(async () => { for (const o of [...tabs]) if (o !== t && !(await closeTab(o))) break; }) }, '다른 탭 모두 닫기')));
   document.body.append(menu);
@@ -416,6 +424,68 @@ function tabMenu(t, anchor) {
   menu.style.left = Math.min(r.left, innerWidth - 200) + 'px';
   menu.style.top = Math.min(r.bottom + 4, innerHeight - menu.offsetHeight - 8) + 'px';
   setTimeout(() => document.addEventListener('pointerdown', function off(e) { if (!menu.contains(e.target)) { menu.remove(); document.removeEventListener('pointerdown', off, true); } }, true), 0);
+}
+
+// ---------------- windows talk to each other: merge tabs back ----------------
+const EXTRA_WINDOW = /[?&]xfer=/.test(location.search); // opened by tearing a tab off
+const WIN_ID = Math.random().toString(36).slice(2, 10);
+const bus = 'BroadcastChannel' in window ? new BroadcastChannel('wave-windows') : null;
+const pending = new Map(); // request id → { resolve, got: [] }
+function ask(type, data, wait = 180) {
+  if (!bus) return Promise.resolve([]);
+  const req = Math.random().toString(36).slice(2);
+  return new Promise((resolve) => {
+    pending.set(req, { got: [] });
+    bus.postMessage({ type, req, from: WIN_ID, ...data });
+    setTimeout(() => { const p = pending.get(req); pending.delete(req); resolve(p?.got || []); }, wait);
+  });
+}
+/** where this window's tab bar is on the screen (CSS px), roughly — the window frame is estimated */
+function barOnScreen() {
+  const side = Math.max(0, (outerWidth - innerWidth) / 2);
+  const ox = screenX + side, oy = screenY + Math.max(0, outerHeight - innerHeight - side);
+  const r = ($('#tabBar').hidden ? $('#topbar') : $('#tabBar')).getBoundingClientRect();
+  return { l: ox, r: ox + innerWidth, t: oy - 10, b: oy + r.bottom + 40 };
+}
+function stateOf(t) {
+  if (t === activeTab) stashActive();
+  return { st: { ...pickDoc(t.st), pdfDoc: null, outlineDoc: null }, page: t.view?.page || 1 };
+}
+/** hand tab t to another window, then drop it here (and close this window if it was a torn-off one now empty) */
+async function giveTab(t, to) {
+  bus.postMessage({ type: 'take', to, from: WIN_ID, payload: stateOf(t) });
+  await closeTab(t, { force: true });
+  if (!tabs.length && EXTRA_WINDOW) window.close();
+}
+bus?.addEventListener('message', async ({ data: m }) => {
+  if (!m || m.from === WIN_ID) return;
+  if (m.type === 'reply') { pending.get(m.req)?.got.push(m); return; }
+  if (m.type === 'hit') {
+    const b = barOnScreen();
+    if (m.sx >= b.l && m.sx <= b.r && m.sy >= b.t && m.sy <= b.b) bus.postMessage({ type: 'reply', req: m.req, from: WIN_ID });
+  } else if (m.type === 'list') {
+    bus.postMessage({ type: 'reply', req: m.req, from: WIN_ID, name: S.fileName || '빈 창', n: tabs.filter((t) => stOf(t).baseBytes).length });
+  } else if (m.type === 'take' && m.to === WIN_ID) {
+    await openState(m.payload.st, m.payload.page);
+    window.focus();
+    NV.focusSelf?.();
+  } else if (m.type === 'gather' && m.to !== WIN_ID) {
+    for (const t of [...tabs]) if (stOf(t).baseBytes) await giveTab(t, m.to);
+  }
+});
+async function otherWindows() { return bus ? ask('list', {}) : []; }
+async function mergeMenu(t, anchor) {
+  const wins = await otherWindows();
+  if (!wins.length) return toast('열려 있는 다른 Wave PDF 창이 없어요');
+  if (wins.length === 1) return giveTab(t, wins[0].from);
+  const v = await modal({ title: '어느 창으로 합칠까요?', buttons: [{ label: '취소', value: null }, ...wins.map((w) => ({ label: `${w.name} 창 (탭 ${w.n}개)`, value: w.from }))] });
+  if (v) giveTab(t, v);
+}
+async function gatherHere() {
+  const wins = await otherWindows();
+  if (!wins.length) return toast('열려 있는 다른 Wave PDF 창이 없어요');
+  bus.postMessage({ type: 'gather', to: WIN_ID, from: WIN_ID });
+  toast(`다른 창 ${wins.length}개의 탭을 이 창으로 모으는 중…`);
 }
 
 // ---------------- new window ----------------
@@ -445,7 +515,7 @@ async function moveTabToWindow(t, pos) {
   const st = t.st;
   if (st.dirty && st.pdfDoc?.annotationStorage?.serializable?.map?.size) toast('양식에 입력한 값은 새 창으로 옮겨지지 않아요. 먼저 저장하세요');
   const ok = await openInWindow({ kind: 'state', st: { ...pickDoc(st), pdfDoc: null, outlineDoc: null }, page: t.view?.page || 1 }, pos);
-  if (ok) await closeTab(t, { force: true });
+  if (ok) { await closeTab(t, { force: true }); if (!tabs.length && EXTRA_WINDOW) window.close(); }
 }
 /** open a document state (from another window) as a tab */
 async function openState(st, page) {
