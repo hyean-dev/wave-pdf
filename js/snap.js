@@ -297,8 +297,8 @@ export function naturalShape(p, sh, pull = 0.7) {
     for (let i = Math.floor(p.length / 2); i < p.length; i++) { const d = dist(p[0], p[i]); if (d < kd) { kd = d; k = i; } }
     p = p.slice(0, k + 1);
   }
-  // resample at even steps
-  const L = pathLen(p), N = Math.max(16, Math.min(160, Math.round(L / 3))), step = L / N, R = [p[0]];
+  // resample at even steps (fine enough for a small circle around one number)
+  const L = pathLen(p), N = Math.max(48, Math.min(200, Math.round(L / 1.5))), step = L / N, R = [p[0]];
   let acc = 0;
   for (let i = 1; i < p.length; i++) {
     let a = p[i - 1]; const b = p[i]; let d = dist(a, b);
@@ -307,23 +307,28 @@ export function naturalShape(p, sh, pull = 0.7) {
   }
   if (!closed) R.push(p[p.length - 1]);
   const n = R.length;
-  // pull toward the shape; harder near the ends so a loop closes and a line ends on its snapped endpoints
-  const P = R.map((q, i) => {
-    const e = Math.min(i, n - 1 - i) / n, f = e < 0.12 ? pull + (1 - pull) * (1 - e / 0.12) : pull;
-    const g = ideal(q);
-    return [q[0] + (g[0] - q[0]) * f, q[1] + (g[1] - q[1]) * f];
+  // each point = its spot on the shape + what is left of the hand-drawn offset (pulled in harder near the ends,
+  // so a loop closes and a line ends on its snapped endpoints). Only the offset gets smoothed, never the shape
+  // itself, so the result keeps the size that was drawn instead of shrinking toward the middle.
+  const G = R.map(ideal);
+  const off = R.map((q, i) => {
+    const e = Math.min(i, n - 1 - i) / n, f = closed || e >= 0.12 ? pull : pull + (1 - pull) * (1 - e / 0.12);
+    return [(q[0] - G[i][0]) * (1 - f), (q[1] - G[i][1]) * (1 - f)];
   });
-  // smooth the remaining wobble (wraps around for a loop; a rect keeps its corners soft but present)
-  const sg = sh.kind === 'rect' ? 1.2 : 2.5, r = Math.ceil(sg * 2.5), S = [];
+  if (closed) { // let the offset fade to zero where the ends meet, so the loop closes without a step
+    const k = Math.max(2, Math.round(n * 0.1));
+    for (let i = 0; i < k; i++) { const w = i / k; off[i] = [off[i][0] * w, off[i][1] * w]; off[n - 1 - i] = [off[n - 1 - i][0] * w, off[n - 1 - i][1] * w]; }
+  }
+  const sg = Math.max(2, n / 24), r = Math.ceil(sg * 2.5), S = [];
   for (let i = 0; i < n; i++) {
     let x = 0, y = 0, w = 0;
     for (let j = -r; j <= r; j++) {
       let k = i + j;
       if (closed) k = ((k % n) + n) % n; else if (k < 0 || k >= n) continue;
       const wt = Math.exp(-(j * j) / (2 * sg * sg));
-      x += P[k][0] * wt; y += P[k][1] * wt; w += wt;
+      x += off[k][0] * wt; y += off[k][1] * wt; w += wt;
     }
-    S.push(!closed && (i === 0 || i === n - 1) ? P[i] : [x / w, y / w]);
+    S.push(!closed && (i === 0 || i === n - 1) ? G[i] : [G[i][0] + x / w, G[i][1] + y / w]);
   }
   if (closed) {
     // close the loop with a short pencil-like overlap past the start
