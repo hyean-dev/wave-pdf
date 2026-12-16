@@ -602,6 +602,9 @@ export function initAnnots(containerEl) {
   eventBus.on('pagerendered', ({ pageNumber }) => renderPage(pageNumber - 1));
   eventBus.on('textlayerrendered', ({ pageNumber }) => { const pv = viewer.getPageView(pageNumber - 1); if (pv) pv._chars = null; });
   container.addEventListener('pointerdown', onDown);
+  container.addEventListener('pointermove', stampHover);
+  container.addEventListener('pointerleave', () => stampGhost(false));
+  container.addEventListener('scroll', () => stampGhost(false), { passive: true });
   window.addEventListener('pointermove', onMove, { passive: false });
   window.addEventListener('pointerup', onUp);
   window.addEventListener('pointercancel', (e) => { if (gesture?.id === e.pointerId) cancelGesture(); });
@@ -626,6 +629,7 @@ export function setTool(t) {
   hideMenu();
   S.tool = t;
   container.dataset.tool = t;
+  if (t !== 'stamp') stampGhost(false);
   container.classList.toggle('tool-draw', t !== 'hand');
 }
 
@@ -1343,6 +1347,27 @@ function placeStamp(g) {
   const r = rectToPdf(g.vp, [g.pt[0] - w / 2, g.pt[1] - h / 2, g.pt[0] + w / 2, g.pt[1] + h / 2]);
   const a = newAnn('stamp', { img: imgId, rect: r, rot: g.vp.rotation, label: '도장' });
   commit(() => pageAnns(g.p).push(a), g.p);
+}
+
+// the stamp follows the pointer (mouse / hovering pen) at its real size, so you see where and how it lands
+let ghost = null, ghostSrc = '';
+function stampGhost(show, e) {
+  if (!show) { if (ghost) ghost.hidden = true; container.classList.remove('stamp-hover'); return; }
+  const info = pageFromEvent(e);
+  if (!info) return stampGhost(false);
+  const kind = stampCfg().kind, st = renderStamp(kind);
+  if (!ghost) { ghost = document.createElement('img'); ghost.className = 'stamp-ghost'; document.body.append(ghost); }
+  if (ghostSrc !== st.dataUrl) { ghost.src = ghostSrc = st.dataUrl; }
+  // wrap coordinates are CSS px of the page, same as placeStamp uses
+  const k = info.wrap.getBoundingClientRect().width / info.vp.width;
+  const w = sizeOf(kind) * info.vp.scale * k, h = w * (st.h / st.w);
+  Object.assign(ghost.style, { width: w + 'px', height: h + 'px', left: e.clientX - w / 2 + 'px', top: e.clientY - h / 2 + 'px' });
+  ghost.hidden = false;
+  container.classList.add('stamp-hover');
+}
+function stampHover(e) {
+  if (S.tool !== 'stamp' || e.pointerType === 'touch' || gesture) return stampGhost(false);
+  stampGhost(true, e);
 }
 
 // ---------------- list for side panel ----------------

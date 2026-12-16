@@ -627,3 +627,5 @@ body.view-dark #studyPane { filter: brightness(.82); }
 .stamp-btn.on { border-color: var(--accent, #1e66f5); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #1e66f5) 30%, transparent); }
 .stamp-btn.add { color: var(--muted, #888); }
 .stamp-name { width: 72px; }
+.stamp-ghost { position: fixed; pointer-events: none; opacity: 0.6; z-index: 50; }
+#viewerContainer.stamp-hover { cursor: none; }
