@@ -17,7 +17,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.32.0';
+const APP_VERSION = '1.32.1';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -164,6 +164,11 @@ function renderToolOptions() {
     if (!isCustom) {
       const colorCfg = { get color() { return isSeal ? sc.sealColor : sc.color; }, set color(v) { if (isSeal) sc.sealColor = v; else sc.color = v; } };
       parts.push(swatchRow('ink', colorCfg));
+    }
+    if (sc.kind === 'letter') {
+      const inp = el('input', { type: 'text', class: 'stamp-name', maxlength: 2, placeholder: '인', value: sc.letter || '' });
+      inp.addEventListener('change', () => { sc.letter = inp.value.trim() || '인'; saveCfg(); renderToolOptions(); });
+      parts.push(el('label', { class: 'opt-slider', title: '동그라미 안에 넣을 글자 (1~2글자: 인, 감, 검, 필 …)' }, el('span', {}, '글자'), inp));
     }
     if (sc.kind === 'sealRound' || sc.kind === 'sealSquare') {
       const inp = el('input', { type: 'text', class: 'stamp-name', maxlength: 4, placeholder: '이름', value: sc.name || '' });

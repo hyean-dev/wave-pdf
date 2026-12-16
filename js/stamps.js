@@ -13,6 +13,7 @@ export const BUILTIN = [
   { id: 'cross', label: '엑스', size: 10 },
   { id: 'dot', label: '점', size: 6 },
   { id: 'ring', label: '동그라미', size: 14 },
+  { id: 'letter', label: '글자 도장', size: 22, seal: true },
   { id: 'sealRound', label: '원형 인감', size: 30, seal: true },
   { id: 'sealSquare', label: '사각 인감', size: 30, seal: true },
   { id: 'ok', label: '확인', size: 38, seal: true },
@@ -25,6 +26,7 @@ export function stampCfg() {
   c.sealColor ||= '#D32F2F';
   c.sizes ||= {};
   if (c.name == null) c.name = '';
+  if (c.letter == null) c.letter = '인';
   return c;
 }
 export const sizeOf = (id) => {
@@ -80,6 +82,19 @@ export function renderStamp(id) {
       x.lineWidth = S * 0.07;
       x.beginPath(); x.ellipse(S / 2, S / 2, S * 0.44, S * 0.44, 0, 0, Math.PI * 2); x.stroke();
       break;
+    case 'letter': {
+      // thin ring with one or two letters, slightly see-through like stamp ink (인, 감, 검, 필 …)
+      const ch = [...((c.letter || '인').replace(/\s+/g, '') || '인')].slice(0, 2);
+      x.globalAlpha = 0.85;
+      x.lineWidth = S * 0.035;
+      x.beginPath(); x.arc(S / 2, S / 2, S / 2 - S * 0.03, 0, Math.PI * 2); x.stroke();
+      x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.font = `500 ${S * (ch.length === 1 ? 0.5 : 0.34)}px Pretendard, "Malgun Gothic", "Apple SD Gothic Neo", sans-serif`;
+      if (ch.length === 1) x.fillText(ch[0], S / 2, S * 0.53);
+      else { x.fillText(ch[0], S / 2, S * 0.33); x.fillText(ch[1], S / 2, S * 0.69); }
+      x.globalAlpha = 1;
+      break;
+    }
     case 'sealRound': {
       const ch = [...nameChars()];
       x.lineWidth = S * 0.055;
