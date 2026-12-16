@@ -17,7 +17,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.34.0';
+const APP_VERSION = '1.34.1';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -1032,7 +1032,7 @@ function showShortcuts() {
   const groups = [
     ['파일·탭', [['Ctrl+O', '열기'], ['Ctrl+S', '저장'], ['Ctrl+P', '인쇄'], ['Ctrl+1 ~ Ctrl+9', '1~9번째 탭으로'], ['Ctrl+W / Ctrl+F4', '지금 탭 닫기'], ['Ctrl+Tab / Ctrl+PgDn', '다음 탭'], ['Ctrl+Shift+Tab / Ctrl+PgUp', '이전 탭']]],
     ['보기', [['B', '책갈피 창 열기·닫기'], ['C', '주석 내역 창 열기·닫기'], ['D', '화면 모드 (기본 → 흑백 반전 → 세피아)'], ['N', '학습 모드 (오른쪽 노트)'], ['Ctrl+F', '검색'], ['Ctrl + / Ctrl −', '확대·축소'], ['Ctrl+0', '폭에 맞추기'], [isTouchDevice() ? '두 손가락 벌리기·모으기' : 'Ctrl+휠', '확대·축소']]],
-    ['도구', [['1 ~ 9', '지금 도구의 1~9번째 색 (펜·마커·형광펜 등)'], ['H', '이동(손)'], ['T', '텍스트 선택'], ['Y', '형광펜'], ['U', '밑줄'], ['P', '펜'], ['M', '마커'], ['E', '지우개'], ['X', '글상자'], ['Esc', '이동 도구로 / 선택 해제']]],
+    ['도구', [['1 ~ 9', '지금 도구의 1~9번째 색 (도장 도구에선 1~9번째 도장)'], ['H', '이동(손)'], ['T', '텍스트 선택'], ['Y', '형광펜'], ['U', '밑줄'], ['P', '펜'], ['M', '마커'], ['E', '지우개'], ['X', '글상자'], ['S', '도장'], ['Esc', '이동 도구로 / 선택 해제']]],
     ['편집', [['Ctrl+Z', '되돌리기'], ['Ctrl+Y / Ctrl+Shift+Z', '다시 실행'], ['Delete', '선택한 주석 삭제'], ['Shift+드래그', '여러 주석 한꺼번에 선택 (이동 도구)'], ['Ctrl+B', '글상자 굵게 (입력 중)']]],
   ];
   const body = el('div', { class: 'keys' }, ...groups.flatMap(([g, rows]) => [el('div', { class: 'keys-h' }, g),
@@ -1598,7 +1598,8 @@ document.addEventListener('keydown', (e) => {
   }
   // 1–9 (no Ctrl): pick that colour of the current tool's palette (pen, marker, highlight…)
   if (!mod && !e.altKey && !e.shiftKey && /^Digit[1-9]$/.test(e.code) && !typing && S.pdfDoc) {
-    const sw = $$('#toolOptions .opt-swatches .swatch:not(.custom)');
+    // stamp tool: 1~9 picks the stamp itself; other tools: the colour
+    const sw = S.tool === 'stamp' ? $$('#toolOptions .stamp-btn:not(.add)') : $$('#toolOptions .opt-swatches .swatch:not(.custom)');
     const b = sw[+e.code.slice(5) - 1];
     if (b) { e.preventDefault(); b.click(); return; }
   }
@@ -1623,7 +1624,7 @@ document.addEventListener('keydown', (e) => {
   if (!mod && !e.altKey && key === 'n' && S.pdfDoc) { toggleStudy(); return; }
   if (!mod && !e.altKey && !e.shiftKey && (key === 'b' || key === 'c') && S.pdfDoc) { panelKey(key === 'b' ? 'outline' : 'annots'); return; }
   if (!mod && !e.altKey && e.key === '?') { showShortcuts(); return; }
-  const map = { h: 'hand', t: 'text', y: 'highlight', u: 'underline', p: 'pen', m: 'marker', e: 'eraser', x: 'freetext' };
+  const map = { h: 'hand', t: 'text', y: 'highlight', u: 'underline', p: 'pen', m: 'marker', e: 'eraser', x: 'freetext', s: 'stamp' };
   if (!mod && !e.altKey && !e.shiftKey && map[key] && S.pdfDoc) { e.preventDefault(); onToolClick(map[key]); }
 });
 window.addEventListener('beforeunload', (e) => { if (S.dirty || tabs.some((t) => stOf(t).dirty)) { persistState.flush(); e.preventDefault(); e.returnValue = ''; } });
