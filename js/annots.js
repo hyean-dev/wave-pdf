@@ -913,7 +913,14 @@ function onUp(e) {
       if (Math.abs(x2 - x1) < 3 || Math.abs(y2 - y1) < 3) return;
       const rect = rectToPdf(g.vp, [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)]);
       const fill = paperAround(g.pv, g.vp, rect);
-      const a = newAnn('square', { rect, width: 0, color: fill, fill, opacity: 1, cover: true });
+      // smart cover: paint over the marks but keep long straight lines (check-box outline, table borders)
+      const patch = coverPatch(g.pv, g.vp, rect, fill);
+      let a;
+      if (patch) {
+        const imgId = 'img_' + uid();
+        S.images[imgId] = patch;
+        a = newAnn('stamp', { img: imgId, rect, rot: g.vp.rotation, label: '가리기' });
+      } else a = newAnn('square', { rect, width: 0, color: fill, fill, opacity: 1, cover: true });
       commit(() => pageAnns(g.p).push(a), g.p);
       break;
     }
@@ -1296,6 +1303,131 @@ function inkCoverage(text, sizePx, rect, px) {
   return n / (w * h);
 }
 /** background = the most common colour in the box, ink = the colour farthest from it */
+/**
+ * picture of the box with the marks removed: ink that isn't part of a long horizontal / vertical line becomes
+ * paper colour, so a pre-printed ✓ disappears while the ☐ around it (or a table border) stays.
+ */
+function coverPatch(pv, vp, rect, fill) {
+  const cv = pv.div.querySelector('.canvasWrapper canvas');
+  if (!cv) return null;
+  try {
+    const k = cv.width / vp.width, v = rectToV(vp, rect);
+    const x = Math.max(0, Math.round(v[0] * k)), y = Math.max(0, Math.round(v[1] * k));
+    const w = Math.min(cv.width - x, Math.round((v[2] - v[0]) * k)), h = Math.min(cv.height - y, Math.round((v[3] - v[1]) * k));
+    if (w < 3 || h < 3) return null;
+    const img = cv.getContext('2d').getImageData(x, y, w, h), d = img.data, n = w * h;
+    const P = fill.map((c) => Math.round(c * 255)), pl = 0.299 * P[0] + 0.587 * P[1] + 0.114 * P[2];
+    const dark = new Uint8Array(n);
+    for (let i = 0; i < n; i++) { const l = 0.299 * d[i * 4] + 0.587 * d[i * 4 + 1] + 0.114 * d[i * 4 + 2]; if (l < pl - 70) dark[i] = 1; }
+    // a run of ink this long (page pt, at least 30% of the box) counts as a ruled line, not a hand mark
+    const T = Math.max(4 * k * vp.scale, 6); // k·scale = canvas px per PDF pt
+    // a ruled line keeps its edges in the same place along its length; a thick slanted pen stroke has long runs
+    // too, but its edges drift sideways. So inside each long run only the stretches where one edge stays put
+    // (±1px) count as a line — a ✓ crossing the ☐ outline then breaks the outline only where they overlap.
+    // and a line is thin: a filled ■ or a blob of ink is not a line. The stretch may pass through a thick spot
+    // (where the mark sits on the line) as long as its outer edge stays put and enough of it is thin.
+    const maxTh = Math.max(3, 2.5 * k * vp.scale);
+    const markStraight = (len, edgeA, edgeB, set) => {
+      const thin = edgeA.map((v, i) => edgeB[i] - v + 1 <= maxTh);
+      for (const E of [edgeA, edgeB]) {
+        let s0 = 0;
+        for (let i = 1; i <= len; i++) {
+          if (i < len && Math.abs(E[i] - E[s0]) <= 1) continue;
+          let nThin = 0; for (let q = s0; q < i; q++) nThin += thin[q];
+          if (i - s0 >= T && nThin >= T) for (let q = s0; q < i; q++) set(q);
+          s0 = i;
+        }
+      }
+    };
+    const kh = new Uint8Array(n), kv = new Uint8Array(n);
+    for (let r = 0; r < h; r++) for (let c = 0; c < w;) {
+      if (!dark[r * w + c]) { c++; continue; }
+      let e = c; while (e < w && dark[r * w + e]) e++;
+      if (e - c >= T) {
+        const tops = [], bots = [];
+        for (let q = c; q < e; q++) {
+          let t = r; while (t > 0 && dark[(t - 1) * w + q]) t--;
+          let u = r; while (u < h - 1 && dark[(u + 1) * w + q]) u++;
+          tops.push(t); bots.push(u);
+        }
+        markStraight(e - c, tops, bots, (i) => { kh[r * w + c + i] = 1; });
+      }
+      c = e;
+    }
+    for (let c = 0; c < w; c++) for (let r = 0; r < h;) {
+      if (!dark[r * w + c]) { r++; continue; }
+      let e = r; while (e < h && dark[e * w + c]) e++;
+      if (e - r >= T) {
+        const lefts = [], rights = [];
+        for (let q = r; q < e; q++) {
+          let t = c; while (t > 0 && dark[q * w + t - 1]) t--;
+          let u = c; while (u < w - 1 && dark[q * w + u + 1]) u++;
+          lefts.push(t); rights.push(u);
+        }
+        markStraight(e - r, lefts, rights, (i) => { kv[(r + i) * w + c] = 1; });
+      }
+      r = e;
+    }
+    // where the mark covers a corner completely, carry each line on through the ink until it meets the other
+    // line (a row/column that holds a line), so the ☐ comes back closed
+    const G = Math.max(10, Math.round(8 * k * vp.scale));
+    const vcol = new Uint8Array(w), hrow = new Uint8Array(h);
+    for (let c = 0; c < w; c++) { let m = 0; for (let r = 0; r < h; r++) m += kv[r * w + c]; vcol[c] = m >= T; }
+    for (let r = 0; r < h; r++) { let m = 0; for (let c = 0; c < w; c++) m += kh[r * w + c]; hrow[r] = m >= T; }
+    const extend = (K, flag, along, across, at) => {
+      const add = [];
+      for (let a0 = 0; a0 < across; a0++) for (let b0 = 0; b0 < along; b0++) {
+        if (!K[at(a0, b0)]) continue;
+        for (const dir of [1, -1]) {
+          const nb = b0 + dir;
+          if (nb < 0 || nb >= along || K[at(a0, nb)]) continue;
+          let q = nb, hit = -1;
+          while (q >= 0 && q < along && Math.abs(q - b0) <= G && dark[at(a0, q)]) { if (flag[q]) hit = q; else if (hit >= 0) break; q += dir; }
+          if (hit >= 0) for (let t = nb; t !== hit + dir; t += dir) add.push(at(a0, t));
+        }
+      }
+      for (const i of add) K[i] = 1;
+    };
+    extend(kh, vcol, w, h, (r, c) => r * w + c);
+    extend(kv, hrow, h, w, (c, r) => r * w + c);
+    const keep = new Uint8Array(n);
+    for (let i = 0; i < n; i++) keep[i] = kh[i] || kv[i];
+    // bridge the short break where the mark crossed a line, so the outline stays closed
+    for (let r = 0; r < h; r++) {
+      let last = -1;
+      for (let c = 0; c < w; c++) {
+        if (!kh[r * w + c]) continue;
+        if (last >= 0 && c - last > 1 && c - last <= G) { let ok = true; for (let q = last + 1; q < c; q++) if (!dark[r * w + q]) { ok = false; break; } if (ok) for (let q = last + 1; q < c; q++) keep[r * w + q] = 2; }
+        last = c;
+      }
+    }
+    for (let c = 0; c < w; c++) {
+      let last = -1;
+      for (let r = 0; r < h; r++) {
+        if (!kv[r * w + c]) continue;
+        if (last >= 0 && r - last > 1 && r - last <= G) { let ok = true; for (let q = last + 1; q < r; q++) if (!dark[q * w + c]) { ok = false; break; } if (ok) for (let q = last + 1; q < r; q++) keep[q * w + c] = 2; }
+        last = r;
+      }
+    }
+    // corners: where a horizontal and a vertical line meet, both passes skip the joint (it's thick there)
+    for (let r = 0; r < h; r++) if (hrow[r]) for (let c = 0; c < w; c++) if (vcol[c] && dark[r * w + c]) {
+      // only the joint itself: a line row crossing a line column, next to the lines on both sides
+      const i = r * w + c;
+      if ((kh[i - 1] || kh[i + 1] || keep[i]) && (kv[i - w] || kv[i + w] || keep[i])) keep[i] = 3;
+    }
+    // soft edge of a kept line stays too (unless it is part of the mark being removed)
+    const keep2 = keep.slice();
+    for (let r = 0; r < h; r++) for (let c = 0; c < w; c++) {
+      const i = r * w + c;
+      if (keep[i] || (dark[i] && !keep[i])) continue;
+      if ((c > 0 && keep[i - 1]) || (c < w - 1 && keep[i + 1]) || (r > 0 && keep[i - w]) || (r < h - 1 && keep[i + w])) keep2[i] = 1;
+    }
+    for (let i = 0; i < n; i++) if (!keep2[i]) { d[i * 4] = P[0]; d[i * 4 + 1] = P[1]; d[i * 4 + 2] = P[2]; d[i * 4 + 3] = 255; }
+    const out = document.createElement('canvas'); out.width = w; out.height = h;
+    out.getContext('2d').putImageData(img, 0, 0);
+    return out.toDataURL('image/png');
+  } catch { return null; }
+}
 /** paper colour just outside a box (what's inside may be the mark being hidden): most common light colour */
 function paperAround(pv, vp, rect) {
   const cv = pv.div.querySelector('.canvasWrapper canvas');

@@ -17,7 +17,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.34.1';
+const APP_VERSION = '1.35.0';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -122,7 +122,7 @@ function renderToolOptions() {
   if (t === 'marker') parts.push(swatchRow('highlight', CFG.marker), slider('굵기', CFG.marker, 'width', 4, 30, 1));
   if (t === 'eraser') {
     const ec = CFG.eraser || (CFG.eraser = { mode: 'part', size: 10 });
-    const seg = el('div', { class: 'seg small', title: '부분: 펜·마커 선을 지나간 곳만 지워요 / 통째: 닿은 주석 전체를 지워요 / 가리기: 끌어서 만든 네모를 종이색으로 덮어요 (스캔에 원래 찍힌 체크·표시를 지울 때)' });
+    const seg = el('div', { class: 'seg small', title: '부분: 펜·마커 선을 지나간 곳만 지워요 / 통째: 닿은 주석 전체를 지워요 / 가리기: 네모로 감싼 곳의 체크·표시를 종이색으로 지워요. 네모칸 테두리·표 선 같은 곧은 선은 남겨요 (스캔 PDF용)' });
     for (const [v, l] of [['part', '부분'], ['whole', '통째'], ['cover', '가리기']]) seg.append(el('button', { class: `seg-btn ${ec.mode === v ? 'on' : ''}`, onclick: () => { ec.mode = v; saveCfg(); renderToolOptions(); } }, l));
     parts.push(seg);
     if (ec.mode === 'part') parts.push(slider('크기', ec, 'size', 4, 40, 1));
