@@ -619,3 +619,11 @@ body.study-on #zoomCtl { right: calc(var(--study, 45%) + 12px); }
   .st-resize { left: 0; right: 0; top: -6px; bottom: auto; width: auto; height: 12px; cursor: row-resize; }
 }
 body.view-dark #studyPane { filter: brightness(.82); }
+
+/* stamp tool */
+.stamp-grid { display: flex; gap: 4px; flex-wrap: wrap; align-items: center; }
+.stamp-btn { width: 36px; height: 36px; padding: 4px; border-radius: 8px; border: 1px solid var(--line, #ddd); background: #fff; display: grid; place-items: center; cursor: pointer; }
+.stamp-btn img { max-width: 100%; max-height: 100%; }
+.stamp-btn.on { border-color: var(--accent, #1e66f5); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, #1e66f5) 30%, transparent); }
+.stamp-btn.add { color: var(--muted, #888); }
+.stamp-name { width: 72px; }

@@ -3,13 +3,14 @@ import { S, CFG, emit, on, PALETTE, saveCfg } from './state.js';
 import { viewer, eventBus, scrollToPoint } from './viewer.js';
 import { $, el, svgEl, uid, hexToRgb, rgbToHex, toast, modal, icon, clamp } from './util.js';
 import { underlineRect, wavyPoints, wavyWidth, arrowHead, wrapText } from './pdfio.js';
+import { renderStamp, stampCfg, sizeOf } from './stamps.js';
 import { recognize, ellipsePoints, headAt, stabilize, naturalShape } from './snap.js';
 
 let container;
 const MARKUP = new Set(['highlight', 'underline', 'strike']);
 const RECTISH = new Set(['square', 'circle', 'freetext', 'stamp']);
 const TYPE_LABEL = { highlight: '하이라이트', underline: '밑줄', strike: '취소선', ink: '펜', freetext: '글상자', note: '메모', square: '사각형', circle: '원', arrow: '화살표', stamp: '서명' };
-export const typeLabel = (a) => (a.type === 'ink' && a.marker ? '형광펜' : TYPE_LABEL[a.type] || a.type);
+export const typeLabel = (a) => (a.type === 'ink' && a.marker ? '형광펜' : a.type === 'stamp' && a.label ? a.label : TYPE_LABEL[a.type] || a.type);
 
 // ---------------- history ----------------
 const undoStack = [], redoStack = [];
@@ -758,7 +759,7 @@ function onDown(e) {
       gesture = { id: e.pointerId, type: 'erase', erased: false };
       eraseAt(e);
       break;
-    case 'freetext': case 'note': case 'sign': case 'textfix':
+    case 'freetext': case 'note': case 'sign': case 'textfix': case 'stamp':
       gesture = { id: e.pointerId, type: 'tap-' + tool, ...info, start: [e.clientX, e.clientY] };
       break;
   }
@@ -774,7 +775,7 @@ function onMove(e) {
       g.last = [e.clientX, e.clientY];
       break;
     }
-    case 'tap-select': case 'tap-deselect': case 'tap-freetext': case 'tap-note': case 'tap-sign': case 'tap-textfix':
+    case 'tap-select': case 'tap-deselect': case 'tap-freetext': case 'tap-note': case 'tap-sign': case 'tap-textfix': case 'tap-stamp':
       if (Math.hypot(e.clientX - g.start[0], e.clientY - g.start[1]) > 10) gesture = null;
       break;
     case 'textsel': {
@@ -941,6 +942,7 @@ function onUp(e) {
       break;
     }
     case 'tap-sign': placeSignature(g); break;
+    case 'tap-stamp': placeStamp(g); break;
     case 'erase': break;
   }
 }
@@ -1329,6 +1331,18 @@ function placeSignature(g) {
   commit(() => pageAnns(g.p).push(a), g.p);
   emit('settool', 'hand');
   select(g.p, a.id);
+}
+
+// ---------------- stamps: the tool stays on, so a row of check boxes is one tap each ----------------
+const stampImg = new Map(); // dataUrl -> imgId, so 20 check marks share one picture
+function placeStamp(g) {
+  const kind = stampCfg().kind, st = renderStamp(kind);
+  let imgId = stampImg.get(st.dataUrl);
+  if (!imgId || S.images[imgId] !== st.dataUrl) { imgId = 'img_' + uid(); S.images[imgId] = st.dataUrl; stampImg.set(st.dataUrl, imgId); }
+  const sc = g.vp.scale, w = sizeOf(kind) * sc, h = w * (st.h / st.w);
+  const r = rectToPdf(g.vp, [g.pt[0] - w / 2, g.pt[1] - h / 2, g.pt[0] + w / 2, g.pt[1] + h / 2]);
+  const a = newAnn('stamp', { img: imgId, rect: r, rot: g.vp.rotation, label: '도장' });
+  commit(() => pageAnns(g.p).push(a), g.p);
 }
 
 // ---------------- list for side panel ----------------

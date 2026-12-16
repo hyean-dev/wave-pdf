@@ -1,3 +1,4 @@
+import { BUILTIN, renderStamp, stampCfg, sizeOf, loadCustom, addCustomFromImage, removeCustom } from './stamps.js';
 import { S, CFG, saveCfg, emit, on, PALETTE, savePalette, resetPalette } from './state.js';
 import { $, $$, el, icon, toast, modal, confirmDialog, promptDialog, busy, downloadBlob, debounce, isTouchDevice } from './util.js';
 import { toggleStudy, studyOpen, noteForSave } from './study.js';
@@ -16,7 +17,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.31.1';
+const APP_VERSION = '1.32.0';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -38,7 +39,7 @@ initAI();
 const TOOLS = [
   ['hand', 'hand', '이동'], ['select', 'select', '선택'], ['text', 'text', '텍스트'], ['highlight', 'highlight', '형광펜'], ['underline', 'underline', '밑줄'],
   ['strike', 'strike', '취소선'], ['pen', 'pen', '펜'], ['marker', 'marker', '마커'], ['eraser', 'eraser', '지우개'],
-  ['freetext', 'freetext', '글상자'], ['textfix', 'textfix', '글자 수정'], ['sign', 'sign', '서명'],
+  ['freetext', 'freetext', '글상자'], ['textfix', 'textfix', '글자 수정'], ['sign', 'sign', '서명'], ['stamp', 'stamp', '도장'],
 ];
 const toolsEl = $('#tools');
 for (const [k, ic, label] of TOOLS) {
@@ -60,7 +61,7 @@ function selectTool(k) {
   AN.setTool(k);
   if (k !== 'hand') setToolbarHidden(false);
   $$('.tool[data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === k));
-  optsOpen = ['highlight', 'underline', 'strike', 'pen', 'marker', 'freetext', 'shape', 'note', 'eraser'].includes(k);
+  optsOpen = ['highlight', 'underline', 'strike', 'pen', 'marker', 'freetext', 'shape', 'note', 'eraser', 'stamp'].includes(k);
   renderToolOptions();
 }
 on('settool', selectTool);
@@ -140,6 +141,41 @@ function renderToolOptions() {
     parts.push(kinds, swatchRow('ink', CFG.shape), slider('굵기', CFG.shape, 'width', 0.5, 8, 0.5));
   }
   if (t === 'note') parts.push(swatchRow('note', CFG.note));
+  if (t === 'stamp') {
+    const sc = stampCfg();
+    const grid = el('div', { class: 'stamp-grid' });
+    const all = [...BUILTIN.map((b) => ({ id: b.id, label: b.label })), ...loadCustom().map((c) => ({ id: c.id, label: c.label, custom: true }))];
+    for (const s of all) {
+      const st = renderStamp(s.id);
+      const b = el('button', { class: `stamp-btn ${sc.kind === s.id ? 'on' : ''}`, title: s.custom ? `${s.label} (오른쪽 클릭·길게 눌러 삭제)` : s.label, onclick: () => { sc.kind = s.id; saveCfg(); renderToolOptions(); } },
+        el('img', { src: st.dataUrl, alt: s.label }));
+      if (s.custom) {
+        const del = () => { removeCustom(s.id); renderToolOptions(); toast('도장을 지웠어요'); };
+        b.addEventListener('contextmenu', (e) => { e.preventDefault(); del(); });
+        let tm; b.addEventListener('pointerdown', (e) => { if (e.pointerType !== 'mouse') tm = setTimeout(del, 650); });
+        for (const ev of ['pointerup', 'pointerleave', 'pointercancel']) b.addEventListener(ev, () => clearTimeout(tm));
+      }
+      grid.append(b);
+    }
+    grid.append(el('button', { class: 'stamp-btn add', title: '내 도장 이미지 불러오기 (스캔·사진, 배경은 자동으로 지워요)', html: icon('plus'), onclick: async () => { if (await addCustomFromImage()) renderToolOptions(); } }));
+    parts.push(grid);
+    const isSeal = BUILTIN.find((b) => b.id === sc.kind)?.seal;
+    const isCustom = !BUILTIN.some((b) => b.id === sc.kind);
+    if (!isCustom) {
+      const colorCfg = { get color() { return isSeal ? sc.sealColor : sc.color; }, set color(v) { if (isSeal) sc.sealColor = v; else sc.color = v; } };
+      parts.push(swatchRow('ink', colorCfg));
+    }
+    if (sc.kind === 'sealRound' || sc.kind === 'sealSquare') {
+      const inp = el('input', { type: 'text', class: 'stamp-name', maxlength: 4, placeholder: '이름', value: sc.name || '' });
+      inp.addEventListener('change', () => { sc.name = inp.value.trim(); saveCfg(); renderToolOptions(); });
+      parts.push(el('label', { class: 'opt-slider', title: '인감에 넣을 이름 (최대 4글자)' }, el('span', {}, '이름'), inp));
+    }
+    const sz = { v: sizeOf(sc.kind) };
+    const val = el('span', { class: 'opt-val' }, String(sz.v));
+    const rng = el('input', { type: 'range', min: 4, max: 90, step: 1, value: sz.v });
+    rng.addEventListener('input', () => { sc.sizes[sc.kind] = +rng.value; val.textContent = rng.value; saveCfg(); });
+    parts.push(el('label', { class: 'opt-slider', title: '도장 너비 (pt) — 도장마다 따로 기억해요' }, el('span', {}, '크기'), rng, val));
+  }
   if (t === 'pen' || t === 'marker') {
     const cb = el('input', { type: 'checkbox', checked: CFG.snap !== false });
     cb.addEventListener('change', () => { CFG.snap = cb.checked; saveCfg(); renderToolOptions(); });
@@ -1660,6 +1696,6 @@ if ('launchQueue' in window) {
 showDoc();
 
 // expose for debugging
-window.__wave = { S, CFG, VW, AN, openBytes, tabs, switchTab, closeTab, get activeTab() { return activeTab; } };
+window.__wave = { S, CFG, exportBytes, VW, AN, openBytes, tabs, switchTab, closeTab, get activeTab() { return activeTab; } };
 window.__waveReady = true;
 void emit; void idbGet;

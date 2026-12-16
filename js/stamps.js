@@ -1,0 +1,170 @@
+// Stamps: tap to drop a ready-made mark (check, cross, dot, circle, name seal, "확인") or an image of your own seal.
+// Each stamp is drawn to a PNG once and placed as an image annotation, so it saves into the PDF like a signature.
+import { el, toast } from './util.js';
+import { CFG, saveCfg } from './state.js';
+
+const KEY = 'customStamps';
+export const loadCustom = () => { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; } };
+const storeCustom = (l) => localStorage.setItem(KEY, JSON.stringify(l.slice(0, 12)));
+
+/** built-in stamps: label, default width (pt), whether the colour is the user's pick */
+export const BUILTIN = [
+  { id: 'check', label: '체크', size: 11 },
+  { id: 'cross', label: '엑스', size: 10 },
+  { id: 'dot', label: '점', size: 6 },
+  { id: 'ring', label: '동그라미', size: 14 },
+  { id: 'sealRound', label: '원형 인감', size: 30, seal: true },
+  { id: 'sealSquare', label: '사각 인감', size: 30, seal: true },
+  { id: 'ok', label: '확인', size: 38, seal: true },
+];
+
+export function stampCfg() {
+  const c = CFG.stamp || (CFG.stamp = {});
+  c.kind ||= 'check';
+  c.color ||= '#212121';
+  c.sealColor ||= '#D32F2F';
+  c.sizes ||= {};
+  if (c.name == null) c.name = '';
+  return c;
+}
+export const sizeOf = (id) => {
+  const c = stampCfg();
+  return c.sizes[id] || BUILTIN.find((b) => b.id === id)?.size || loadCustom().find((s) => s.id === id)?.size || 30;
+};
+
+const SERIF = '"Noto Serif KR", "Nanum Myeongjo", Batang, "AppleMyungjo", serif';
+/** rough ink edge, like a real rubber stamp: knock out a few tiny specks */
+function wear(ctx, w, h, seed = 7) {
+  let s = seed;
+  const rnd = () => ((s = (s * 16807) % 2147483647) / 2147483647);
+  ctx.save();
+  ctx.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < (w * h) / 900; i++) {
+    ctx.globalAlpha = 0.25 + rnd() * 0.5;
+    ctx.beginPath(); ctx.arc(rnd() * w, rnd() * h, 0.6 + rnd() * 1.6, 0, Math.PI * 2); ctx.fill();
+  }
+  ctx.restore();
+}
+function nameChars() {
+  const n = (stampCfg().name || '').replace(/\s+/g, '').slice(0, 4);
+  return n || '인';
+}
+
+/** draw a stamp → { dataUrl, w, h } (px; aspect ratio is what matters) */
+export function renderStamp(id) {
+  const c = stampCfg();
+  const custom = loadCustom().find((s) => s.id === id);
+  if (custom) return custom;
+  const b = BUILTIN.find((x) => x.id === id) || BUILTIN[0];
+  const color = b.seal ? c.sealColor : c.color;
+  const S = 256;
+  let W = S, H = S;
+  if (b.id === 'ok') H = Math.round(S * 0.55);
+  if (b.id === 'sealRound' && [...nameChars()].length >= 3) W = Math.round(S * 0.78);
+  const cv = el('canvas'); cv.width = W; cv.height = H;
+  const x = cv.getContext('2d');
+  x.strokeStyle = x.fillStyle = color; x.lineCap = 'round'; x.lineJoin = 'round';
+  switch (b.id) {
+    case 'check':
+      x.lineWidth = S * 0.13;
+      x.beginPath(); x.moveTo(S * 0.12, S * 0.52); x.lineTo(S * 0.4, S * 0.8); x.lineTo(S * 0.9, S * 0.18); x.stroke();
+      break;
+    case 'cross':
+      x.lineWidth = S * 0.13;
+      x.beginPath(); x.moveTo(S * 0.15, S * 0.15); x.lineTo(S * 0.85, S * 0.85); x.moveTo(S * 0.85, S * 0.15); x.lineTo(S * 0.15, S * 0.85); x.stroke();
+      break;
+    case 'dot':
+      x.beginPath(); x.arc(S / 2, S / 2, S * 0.42, 0, Math.PI * 2); x.fill();
+      break;
+    case 'ring':
+      x.lineWidth = S * 0.07;
+      x.beginPath(); x.ellipse(S / 2, S / 2, S * 0.44, S * 0.44, 0, 0, Math.PI * 2); x.stroke();
+      break;
+    case 'sealRound': {
+      const ch = [...nameChars()];
+      x.lineWidth = S * 0.055;
+      x.beginPath(); x.ellipse(W / 2, H / 2, W / 2 - S * 0.04, H / 2 - S * 0.04, 0, 0, Math.PI * 2); x.stroke();
+      x.textAlign = 'center'; x.textBaseline = 'middle';
+      if (ch.length <= 2) {
+        x.font = `700 ${S * (ch.length === 1 ? 0.5 : 0.36)}px ${SERIF}`;
+        if (ch.length === 1) x.fillText(ch[0], W / 2, H / 2 + S * 0.02);
+        else { x.fillText(ch[0], W / 2, H * 0.32); x.fillText(ch[1], W / 2, H * 0.7); }
+      } else {
+        // 3–4 letters: stacked top to bottom in a tall oval
+        const n = Math.min(ch.length, 3), fs = S * 0.25;
+        x.font = `700 ${fs}px ${SERIF}`;
+        for (let i = 0; i < n; i++) x.fillText(ch[i], W / 2, H * (0.25 + (0.5 * i) / (n - 1)) + S * 0.01);
+      }
+      wear(x, W, H, 11);
+      break;
+    }
+    case 'sealSquare': {
+      // traditional order: right column top→bottom, then left column; 3 letters get "인" at the end
+      let ch = [...nameChars()];
+      if (ch.length === 3) ch.push('인');
+      if (ch.length === 2) ch = [ch[0], ch[1], '지', '인'];
+      if (ch.length === 1) ch = [ch[0], '인'];
+      const m = S * 0.06;
+      x.lineWidth = S * 0.06;
+      x.strokeRect(m, m, S - 2 * m, S - 2 * m);
+      x.textAlign = 'center'; x.textBaseline = 'middle';
+      if (ch.length === 2) {
+        x.font = `700 ${S * 0.36}px ${SERIF}`;
+        x.fillText(ch[0], S / 2, S * 0.31); x.fillText(ch[1], S / 2, S * 0.7);
+      } else {
+        x.font = `700 ${S * 0.34}px ${SERIF}`;
+        const pos = [[0.72, 0.31], [0.72, 0.71], [0.28, 0.31], [0.28, 0.71]];
+        ch.slice(0, 4).forEach((t, i) => x.fillText(t, S * pos[i][0], S * pos[i][1]));
+      }
+      wear(x, S, S, 5);
+      break;
+    }
+    case 'ok': {
+      const m = S * 0.04;
+      x.lineWidth = S * 0.045;
+      const r = H * 0.18;
+      x.beginPath(); x.roundRect(m, m, W - 2 * m, H - 2 * m, r); x.stroke();
+      x.textAlign = 'center'; x.textBaseline = 'middle';
+      x.font = `800 ${H * 0.52}px ${SERIF}`;
+      x.fillText('확 인', W / 2, H / 2 + H * 0.03);
+      wear(x, W, H, 3);
+      break;
+    }
+  }
+  return { dataUrl: cv.toDataURL('image/png'), w: W, h: H };
+}
+
+/** scan / photo of your own seal: keep the ink, make the paper transparent */
+export async function addCustomFromImage() {
+  const input = el('input', { type: 'file', accept: 'image/*' });
+  const file = await new Promise((res) => { input.onchange = () => res(input.files[0]); input.click(); });
+  if (!file) return null;
+  const img = await createImageBitmap(file);
+  const k = Math.min(1, 800 / Math.max(img.width, img.height));
+  const c = el('canvas'); c.width = Math.round(img.width * k); c.height = Math.round(img.height * k);
+  const ctx = c.getContext('2d');
+  ctx.drawImage(img, 0, 0, c.width, c.height);
+  const id = ctx.getImageData(0, 0, c.width, c.height), d = id.data;
+  let x1 = c.width, y1 = c.height, x2 = -1, y2 = -1;
+  for (let i = 0; i < d.length; i += 4) {
+    // paper = bright and not saturated; red/blue stamp ink stays even when fairly light
+    const mx = Math.max(d[i], d[i + 1], d[i + 2]), mn = Math.min(d[i], d[i + 1], d[i + 2]);
+    const l = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2], sat = mx ? (mx - mn) / mx : 0;
+    const ink = sat > 0.25 ? 1 : l < 150 ? 1 : l > 205 ? 0 : (205 - l) / 55;
+    d[i + 3] = Math.round(ink * 255);
+    if (ink > 0.3) { const p = i / 4, px = p % c.width, py = (p / c.width) | 0; if (px < x1) x1 = px; if (px > x2) x2 = px; if (py < y1) y1 = py; if (py > y2) y2 = py; }
+  }
+  if (x2 < 0) { toast('이미지에서 도장을 찾지 못했어요'); return null; }
+  ctx.putImageData(id, 0, 0);
+  const pad = 4, w = Math.min(c.width, x2 + pad) - Math.max(0, x1 - pad), h = Math.min(c.height, y2 + pad) - Math.max(0, y1 - pad);
+  const out = el('canvas'); out.width = w; out.height = h;
+  out.getContext('2d').drawImage(c, Math.max(0, x1 - pad), Math.max(0, y1 - pad), w, h, 0, 0, w, h);
+  const s = { id: 'cs_' + Math.random().toString(36).slice(2, 8), label: '내 도장', dataUrl: out.toDataURL('image/png'), w, h, size: 30 };
+  storeCustom([s, ...loadCustom()]);
+  const cfg = stampCfg(); cfg.kind = s.id; saveCfg();
+  return s;
+}
+export function removeCustom(id) {
+  storeCustom(loadCustom().filter((s) => s.id !== id));
+  const cfg = stampCfg(); if (cfg.kind === id) { cfg.kind = 'check'; saveCfg(); }
+}
