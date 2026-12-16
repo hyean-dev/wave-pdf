@@ -10,7 +10,7 @@ let container;
 const MARKUP = new Set(['highlight', 'underline', 'strike']);
 const RECTISH = new Set(['square', 'circle', 'freetext', 'stamp']);
 const TYPE_LABEL = { highlight: '하이라이트', underline: '밑줄', strike: '취소선', ink: '펜', freetext: '글상자', note: '메모', square: '사각형', circle: '원', arrow: '화살표', stamp: '서명' };
-export const typeLabel = (a) => (a.type === 'ink' && a.marker ? '형광펜' : a.type === 'stamp' && a.label ? a.label : TYPE_LABEL[a.type] || a.type);
+export const typeLabel = (a) => (a.type === 'ink' && a.marker ? '형광펜' : a.type === 'stamp' && a.label ? a.label : a.type === 'square' && a.fill && !a.width ? '가리기' : TYPE_LABEL[a.type] || a.type);
 
 // ---------------- history ----------------
 const undoStack = [], redoStack = [];
@@ -185,8 +185,9 @@ function drawAnn(a, vp, hl, top, html) {
     }
     case 'square': case 'circle': {
       const v = rectToV(vp, a.rect), sw = Math.max(0.8, (a.width || 1) * sc);
-      const attrs = { fill: 'none', stroke: col, 'stroke-width': sw };
-      const hit = { fill: 'none', stroke: 'transparent', 'stroke-width': sw + 14, class: 'hit' };
+      const filled = a.fill && a.type === 'square';
+      const attrs = filled ? { fill: `rgb(${a.fill.map((v) => Math.round(v * 255)).join(',')})`, stroke: a.width ? col : 'none', 'stroke-width': a.width ? sw : 0 } : { fill: 'none', stroke: col, 'stroke-width': sw };
+      const hit = { fill: filled ? 'transparent' : 'none', stroke: 'transparent', 'stroke-width': sw + 14, class: 'hit' };
       if (a.type === 'square') {
         const r = { x: v[0], y: v[1], width: v[2] - v[0], height: v[3] - v[1] };
         g.append(svgEl('rect', { ...r, ...hit }), svgEl('rect', { ...r, ...attrs }));
@@ -760,6 +761,13 @@ function onDown(e) {
       break;
     }
     case 'eraser':
+      if (CFG.eraser?.mode === 'cover') {
+        // 가리기: drag a box, it gets painted over with the paper colour (pre-printed checks, marks on a scan …)
+        const temp = svgEl('rect', { fill: 'rgba(255,255,255,.85)', stroke: '#1e66f5', 'stroke-width': 1, 'stroke-dasharray': '4 3' });
+        ui.append(temp);
+        gesture = { id: e.pointerId, type: 'cover', ...info, start: info.pt, cur: info.pt, temp };
+        break;
+      }
       gesture = { id: e.pointerId, type: 'erase', erased: false };
       eraseAt(e);
       break;
@@ -789,7 +797,7 @@ function onMove(e) {
       if (i >= 0 && i !== g.i1) { g.i1 = i; drawTextSel(); }
       break;
     }
-    case 'hlrect': case 'shape': case 'marquee': {
+    case 'hlrect': case 'shape': case 'marquee': case 'cover': {
       e.preventDefault();
       g.cur = wrapPoint(e, g.wrap, g.vp);
       const [x1, y1] = g.start, [x2, y2] = g.cur;
@@ -898,6 +906,15 @@ function onUp(e) {
       const a = sh.kind === 'arrow' ? arrow(sh.a, sh.b) : nat ? ink(nat) : ink(sh.kind === 'wave' || sh.kind === 'check' ? sh.pts : sh.kind === 'line' ? [sh.a, sh.b] : sh.kind === 'rect' ? [[sh.x1, sh.y1], [sh.x2, sh.y1], [sh.x2, sh.y1], [sh.x2, sh.y2], [sh.x2, sh.y2], [sh.x1, sh.y2], [sh.x1, sh.y2], [sh.x1, sh.y1], [sh.x1, sh.y1]] : ellipsePoints(sh));
       swap(raw.id, a);
       if (sh.kind === 'line' || sh.kind === 'arrow') lastSnap = { page: g.p, id: a.id, kind: sh.kind, a: sh.a, b: sh.b, t: Date.now() };
+      break;
+    }
+    case 'cover': {
+      const [x1, y1] = g.start, [x2, y2] = g.cur;
+      if (Math.abs(x2 - x1) < 3 || Math.abs(y2 - y1) < 3) return;
+      const rect = rectToPdf(g.vp, [Math.min(x1, x2), Math.min(y1, y2), Math.max(x1, x2), Math.max(y1, y2)]);
+      const fill = paperAround(g.pv, g.vp, rect);
+      const a = newAnn('square', { rect, width: 0, color: fill, fill, opacity: 1, cover: true });
+      commit(() => pageAnns(g.p).push(a), g.p);
       break;
     }
     case 'shape': {
@@ -1279,6 +1296,30 @@ function inkCoverage(text, sizePx, rect, px) {
   return n / (w * h);
 }
 /** background = the most common colour in the box, ink = the colour farthest from it */
+/** paper colour just outside a box (what's inside may be the mark being hidden): most common light colour */
+function paperAround(pv, vp, rect) {
+  const cv = pv.div.querySelector('.canvasWrapper canvas');
+  if (!cv) return [1, 1, 1];
+  try {
+    const k = cv.width / vp.width, v = rectToV(vp, rect), m = Math.max(3, Math.round(4 * k));
+    const x = Math.max(0, Math.floor(v[0] * k) - m), y = Math.max(0, Math.floor(v[1] * k) - m);
+    const x2 = Math.min(cv.width, Math.ceil(v[2] * k) + m), y2 = Math.min(cv.height, Math.ceil(v[3] * k) + m);
+    const d = cv.getContext('2d').getImageData(x, y, x2 - x, y2 - y).data, W = x2 - x;
+    const counts = new Map();
+    for (let i = 0; i < d.length; i += 4) {
+      const px = (i / 4) % W, py = ((i / 4) / W) | 0;
+      if (px >= m && px < W - m && py >= m && py < (y2 - y) - m) continue; // inside the box
+      if (0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2] < 150) continue; // ink
+      const key = ((d[i] >> 2) << 12) | ((d[i + 1] >> 2) << 6) | (d[i + 2] >> 2);
+      counts.set(key, (counts.get(key) || 0) + 1);
+    }
+    let best = -1, bk = 0;
+    for (const [key, n] of counts) if (n > bk) { bk = n; best = key; }
+    if (best < 0) return [1, 1, 1];
+    const c = [(best >> 12) & 63, (best >> 6) & 63, best & 63].map((c) => Math.round(((c * 4 + 2) / 255) * 1000) / 1000);
+    return c.every((v) => v > 0.975) ? [1, 1, 1] : c;
+  } catch { return [1, 1, 1]; }
+}
 function sampleColors(pv, vp, rect) {
   const out = { bg: [1, 1, 1], ink: [0, 0, 0] };
   const cv = pv.div.querySelector('.canvasWrapper canvas');

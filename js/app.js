@@ -17,7 +17,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.33.0';
+const APP_VERSION = '1.34.0';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -122,8 +122,8 @@ function renderToolOptions() {
   if (t === 'marker') parts.push(swatchRow('highlight', CFG.marker), slider('굵기', CFG.marker, 'width', 4, 30, 1));
   if (t === 'eraser') {
     const ec = CFG.eraser || (CFG.eraser = { mode: 'part', size: 10 });
-    const seg = el('div', { class: 'seg small', title: '부분: 펜·마커 선을 지나간 곳만 지워요 / 통째: 닿은 주석 전체를 지워요' });
-    for (const [v, l] of [['part', '부분'], ['whole', '통째']]) seg.append(el('button', { class: `seg-btn ${ec.mode === v ? 'on' : ''}`, onclick: () => { ec.mode = v; saveCfg(); renderToolOptions(); } }, l));
+    const seg = el('div', { class: 'seg small', title: '부분: 펜·마커 선을 지나간 곳만 지워요 / 통째: 닿은 주석 전체를 지워요 / 가리기: 끌어서 만든 네모를 종이색으로 덮어요 (스캔에 원래 찍힌 체크·표시를 지울 때)' });
+    for (const [v, l] of [['part', '부분'], ['whole', '통째'], ['cover', '가리기']]) seg.append(el('button', { class: `seg-btn ${ec.mode === v ? 'on' : ''}`, onclick: () => { ec.mode = v; saveCfg(); renderToolOptions(); } }, l));
     parts.push(seg);
     if (ec.mode === 'part') parts.push(slider('크기', ec, 'size', 4, 40, 1));
   }
@@ -170,7 +170,7 @@ function renderToolOptions() {
       const apply = () => { setText(sc.kind, inp.value); renderToolOptions(); };
       inp.addEventListener('change', apply);
       inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); });
-      parts.push(el('label', { class: 'opt-slider', title: sc.kind === 'plate' ? '명판 글자 — 줄은 / 로 나눠요 (예: 주식회사 ○○/대표이사 홍길동)' : `도장 안 글자 (최대 ${TEXT_MAX[sc.kind]}글자)` }, el('span', {}, '글자'), inp));
+      parts.push(el('label', { class: 'opt-slider', title: sc.kind === 'plate' ? '명판 글자 — 여러 줄은 / 로 나눠요' : `도장 안 글자 (최대 ${TEXT_MAX[sc.kind]}글자)` }, el('span', {}, '글자'), inp));
     }
     const sz = { v: sizeOf(sc.kind) };
     const val = el('span', { class: 'opt-val' }, String(sz.v));

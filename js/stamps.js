@@ -15,7 +15,7 @@ export const BUILTIN = [
   { id: 'ring', label: '동그라미', size: 14 },
   { id: 'letter', label: '글자 도장', size: 22, seal: true },
   { id: 'sealRound', label: '인감날인', size: 30, seal: true },
-  { id: 'plate', label: '명판날인', size: 34, seal: true },
+  { id: 'plate', label: '명판날인', size: 44, seal: true },
   { id: 'ok', label: '확인', size: 38, seal: true },
 ];
 
@@ -49,12 +49,12 @@ function wear(ctx, w, h, seed = 7) {
 }
 /** text inside each text stamp, editable per stamp */
 export const TEXT_MAX = { letter: 2, sealRound: 4, ok: 6, plate: 60 };
-const TEXT_DEFAULT = { letter: '인', sealRound: '인', ok: '확인', plate: '주식회사 ○○○/대표이사 ○○○' };
+const TEXT_DEFAULT = { letter: '인', sealRound: '인감날인', ok: '확인', plate: '명판날인' };
 export function textOf(id) {
   const c = stampCfg();
   c.texts ||= {};
   let t = c.texts[id];
-  if (t == null) t = id === 'letter' ? c.letter : id.startsWith('seal') ? c.name : '';
+  if (t == null) t = id === 'letter' ? c.letter : '';
   // 명판 keeps its spaces and uses "/" between lines; the other stamps are a few letters
   t = id === 'plate' ? (t || '').split('/').map((l) => l.trim()).filter(Boolean).join('/').slice(0, 60) : (t || '').replace(/\s+/g, '').slice(0, TEXT_MAX[id] || 4);
   return t || TEXT_DEFAULT[id] || '';
@@ -88,7 +88,7 @@ export function renderStamp(id) {
     m.font = `800 ${H * 0.52}px ${SERIF}`;
     W = Math.max(Math.round(S * 0.6), Math.round(m.measureText(okText).width + H * 0.7));
   }
-  if (b.id === 'sealRound' && [...textOf('sealRound')].length >= 3) W = Math.round(S * 0.78);
+  if (b.id === 'sealRound' && [...textOf('sealRound')].length === 3) W = Math.round(S * 0.78);
   const cv = el('canvas'); cv.width = W; cv.height = H;
   const x = cv.getContext('2d');
   x.strokeStyle = x.fillStyle = color; x.lineCap = 'round'; x.lineJoin = 'round';
@@ -130,11 +130,15 @@ export function renderStamp(id) {
         x.font = `700 ${S * (ch.length === 1 ? 0.5 : 0.36)}px ${SERIF}`;
         if (ch.length === 1) x.fillText(ch[0], W / 2, H / 2 + S * 0.02);
         else { x.fillText(ch[0], W / 2, H * 0.32); x.fillText(ch[1], W / 2, H * 0.7); }
-      } else {
-        // 3–4 letters: stacked top to bottom in a tall oval
-        const n = ch.length, fs = S * (n >= 4 ? 0.2 : 0.25);
+      } else if (ch.length === 3) {
+        // 3 letters: stacked top to bottom in a tall oval
+        const fs = S * 0.25;
         x.font = `700 ${fs}px ${SERIF}`;
-        for (let i = 0; i < n; i++) x.fillText(ch[i], W / 2, H * (0.25 + (0.5 * i) / (n - 1)) + S * 0.01);
+        for (let i = 0; i < 3; i++) x.fillText(ch[i], W / 2, H * (0.25 + 0.25 * i) + S * 0.01);
+      } else {
+        // 4 letters (인감날인): two lines of two in a round circle
+        x.font = `700 ${S * 0.27}px ${SERIF}`;
+        x.fillText(ch[0] + ch[1], W / 2, H * 0.36); x.fillText(ch[2] + ch[3], W / 2, H * 0.66);
       }
       wear(x, W, H, 11);
       break;

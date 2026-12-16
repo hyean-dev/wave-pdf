@@ -91,6 +91,7 @@ function parseAnnot(ctx, d, pageRot) {
   const bs = lk(ctx, d.get(N('BS')));
   let w = bs instanceof L().PDFDict ? num(ctx, bs.get(N('W'))) : undefined;
   if (w == null) { const b = nums(ctx, d.get(N('Border'))); if (b && b.length >= 3) w = b[2]; }
+  const w0 = w;
   if (!w) w = 1;
   switch (type) {
     case 'highlight': case 'underline': case 'strike': {
@@ -136,9 +137,12 @@ function parseAnnot(ctx, d, pageRot) {
       a.rect = rect;
       a.color ||= [1, 0.835, 0.31];
       break;
-    case 'square': case 'circle':
+    case 'square': case 'circle': {
       a.rect = rect; a.width = w; a.color ||= [0.898, 0.224, 0.208];
+      const ic = nums(ctx, d.get(N('IC')));
+      if (type === 'square' && ic?.length === 3) { a.fill = ic; if (!w0) a.width = 0; }
       break;
+    }
     case 'arrow': {
       const l = nums(ctx, d.get(N('L')));
       if (!l || l.length < 4) return null;
@@ -386,10 +390,12 @@ async function addAnnot(doc, page, a, getFont, images, imgCache) {
       break;
     }
     case 'square': case 'circle': {
-      const w = a.width || 1, r = a.rect;
+      const filled = a.type === 'square' && a.fill;
+      const w = filled ? a.width || 0 : a.width || 1, r = a.rect;
       const bb = pad(r, w / 2 + 1);
       let content = `${f2(w)} w ${rg(col)} RG `;
-      if (a.type === 'square') content += `${f2(r[0])} ${f2(r[1])} ${f2(r[2] - r[0])} ${f2(r[3] - r[1])} re S`;
+      if (filled) content += `${rg(a.fill)} rg ${f2(r[0])} ${f2(r[1])} ${f2(r[2] - r[0])} ${f2(r[3] - r[1])} re ${w ? 'B' : 'f'}`;
+      else if (a.type === 'square') content += `${f2(r[0])} ${f2(r[1])} ${f2(r[2] - r[0])} ${f2(r[3] - r[1])} re S`;
       else {
         const cx = (r[0] + r[2]) / 2, cy = (r[1] + r[3]) / 2, rx = (r[2] - r[0]) / 2, ry = (r[3] - r[1]) / 2, k = 0.5523;
         content += `${f2(cx + rx)} ${f2(cy)} m ${f2(cx + rx)} ${f2(cy + ry * k)} ${f2(cx + rx * k)} ${f2(cy + ry)} ${f2(cx)} ${f2(cy + ry)} c `
@@ -398,7 +404,7 @@ async function addAnnot(doc, page, a, getFont, images, imgCache) {
           + `${f2(cx + rx * k)} ${f2(cy - ry)} ${f2(cx + rx)} ${f2(cy - ry * k)} ${f2(cx + rx)} ${f2(cy)} c S`;
       }
       const ap = makeAP(doc, bb, content);
-      annotDict(doc, page, a, a.type === 'square' ? 'Square' : 'Circle', bb, { BS: { W: w }, C: col, AP: { N: ap } });
+      annotDict(doc, page, a, a.type === 'square' ? 'Square' : 'Circle', bb, { BS: { W: w }, C: col, ...(filled ? { IC: a.fill } : {}), AP: { N: ap } });
       break;
     }
     case 'arrow': {
