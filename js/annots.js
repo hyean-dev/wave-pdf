@@ -1343,7 +1343,7 @@ function placeStamp(g) {
   const kind = stampCfg().kind, st = renderStamp(kind);
   let imgId = stampImg.get(st.dataUrl);
   if (!imgId || S.images[imgId] !== st.dataUrl) { imgId = 'img_' + uid(); S.images[imgId] = st.dataUrl; stampImg.set(st.dataUrl, imgId); }
-  const sc = g.vp.scale, w = sizeOf(kind) * sc, h = w * (st.h / st.w);
+  const sc = g.vp.scale, w = sizeOf(kind) * sc * (st.wide || 1), h = w * (st.h / st.w);
   const r = rectToPdf(g.vp, [g.pt[0] - w / 2, g.pt[1] - h / 2, g.pt[0] + w / 2, g.pt[1] + h / 2]);
   const a = newAnn('stamp', { img: imgId, rect: r, rot: g.vp.rotation, label: '도장' });
   commit(() => pageAnns(g.p).push(a), g.p);
@@ -1360,7 +1360,7 @@ function stampGhost(show, e) {
   if (ghostSrc !== st.dataUrl) { ghost.src = ghostSrc = st.dataUrl; }
   // wrap coordinates are CSS px of the page, same as placeStamp uses
   const k = info.wrap.getBoundingClientRect().width / info.vp.width;
-  const w = sizeOf(kind) * info.vp.scale * k, h = w * (st.h / st.w);
+  const w = sizeOf(kind) * info.vp.scale * k * (st.wide || 1), h = w * (st.h / st.w);
   Object.assign(ghost.style, { width: w + 'px', height: h + 'px', left: e.clientX - w / 2 + 'px', top: e.clientY - h / 2 + 'px' });
   ghost.hidden = false;
   container.classList.add('stamp-hover');

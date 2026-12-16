@@ -1,4 +1,4 @@
-import { BUILTIN, renderStamp, stampCfg, sizeOf, loadCustom, addCustomFromImage, removeCustom } from './stamps.js';
+import { BUILTIN, renderStamp, stampCfg, sizeOf, TEXT_MAX, textOf, setText, loadCustom, addCustomFromImage, removeCustom } from './stamps.js';
 import { S, CFG, saveCfg, emit, on, PALETTE, savePalette, resetPalette } from './state.js';
 import { $, $$, el, icon, toast, modal, confirmDialog, promptDialog, busy, downloadBlob, debounce, isTouchDevice } from './util.js';
 import { toggleStudy, studyOpen, noteForSave } from './study.js';
@@ -17,7 +17,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.32.2';
+const APP_VERSION = '1.33.0';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -165,15 +165,12 @@ function renderToolOptions() {
       const colorCfg = { get color() { return isSeal ? sc.sealColor : sc.color; }, set color(v) { if (isSeal) sc.sealColor = v; else sc.color = v; } };
       parts.push(swatchRow('ink', colorCfg));
     }
-    if (sc.kind === 'letter') {
-      const inp = el('input', { type: 'text', class: 'stamp-name', maxlength: 2, placeholder: '인', value: sc.letter || '' });
-      inp.addEventListener('change', () => { sc.letter = inp.value.trim() || '인'; saveCfg(); renderToolOptions(); });
-      parts.push(el('label', { class: 'opt-slider', title: '동그라미 안에 넣을 글자 (1~2글자: 인, 감, 검, 필 …)' }, el('span', {}, '글자'), inp));
-    }
-    if (sc.kind === 'sealRound' || sc.kind === 'sealSquare') {
-      const inp = el('input', { type: 'text', class: 'stamp-name', maxlength: 4, placeholder: '이름', value: sc.name || '' });
-      inp.addEventListener('change', () => { sc.name = inp.value.trim(); saveCfg(); renderToolOptions(); });
-      parts.push(el('label', { class: 'opt-slider', title: '인감에 넣을 이름 (최대 4글자)' }, el('span', {}, '이름'), inp));
+    if (TEXT_MAX[sc.kind]) {
+      const inp = el('input', { type: 'text', class: `stamp-name ${sc.kind === 'plate' ? 'wide' : ''}`, maxlength: TEXT_MAX[sc.kind], placeholder: textOf(sc.kind), value: sc.texts?.[sc.kind] ?? textOf(sc.kind) });
+      const apply = () => { setText(sc.kind, inp.value); renderToolOptions(); };
+      inp.addEventListener('change', apply);
+      inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') inp.blur(); });
+      parts.push(el('label', { class: 'opt-slider', title: sc.kind === 'plate' ? '명판 글자 — 줄은 / 로 나눠요 (예: 주식회사 ○○/대표이사 홍길동)' : `도장 안 글자 (최대 ${TEXT_MAX[sc.kind]}글자)` }, el('span', {}, '글자'), inp));
     }
     const sz = { v: sizeOf(sc.kind) };
     const val = el('span', { class: 'opt-val' }, String(sz.v));
