@@ -198,8 +198,41 @@ const isEncErr = (e) => /encrypt/i.test(e?.message || '');
 const isPwErr = (e) => /password/i.test(e?.log || e?.message || '');
 
 /** Open bytes: decrypt if needed, strip editable annotations → {base, annots, password, encrypted} */
+/**
+ * A file saved over a bigger one on some phones keeps the old file's tail after the new %%EOF (the storage app
+ * didn't cut the file to the new length). Then the last startxref belongs to the old file and points at nothing.
+ * Find the last %%EOF whose startxref really points at an xref table / stream and cut there.
+ */
+export function cutStaleTail(bytes) {
+  const tx = new TextDecoder('latin1').decode(bytes);
+  const okAt = (off) => off > 0 && off < bytes.length && /^\s*(xref|\d+\s+\d+\s+obj)/.test(tx.slice(off, off + 40));
+  const ends = [];
+  const re = /startxref\s+(\d+)\s+%%EOF/g;
+  let m;
+  while ((m = re.exec(tx))) ends.push({ off: +m[1], end: m.index + m[0].length });
+  if (!ends.length) return null;
+  const cutAt = (e) => {
+    let end = e.end;
+    while (end < bytes.length && (bytes[end] === 10 || bytes[end] === 13)) end++;
+    return end < bytes.length - 8 ? bytes.slice(0, end) : null;
+  };
+  // after a real %%EOF only an incremental update may follow ("12 0 obj …" or "xref"); anything else is a
+  // leftover piece of the old file, cut mid-way
+  for (let i = 0; i < ends.length - 1; i++) {
+    const e = ends[i], next = tx.slice(e.end, e.end + 64).replace(/^[\s\0]+/, '');
+    if (okAt(e.off) && !/^(\d+\s+\d+\s+obj|xref|%)/.test(next)) return cutAt(e);
+  }
+  const last = ends[ends.length - 1];
+  if (okAt(last.off)) return null; // healthy
+  for (let i = ends.length - 2; i >= 0; i--) if (okAt(ends[i].off)) return cutAt(ends[i]);
+  return null;
+}
+
 export async function prepare(bytes, askPassword) {
   const { PDFDocument } = L();
+  let repaired = false;
+  const cut = cutStaleTail(bytes);
+  if (cut) { bytes = cut; repaired = true; }
   let password = null, data = bytes, encrypted = false, doc;
   try {
     doc = await PDFDocument.load(bytes, { updateMetadata: false });
@@ -238,7 +271,7 @@ export async function prepare(bytes, askPassword) {
   }
   const { annots, changed } = extractAnnots(doc);
   const base = changed ? await doc.save({ updateFieldAppearances: false }) : data;
-  return { base, annots, password, encrypted };
+  return { base, annots, password, encrypted, repaired };
 }
 
 // ---------------- writing ----------------

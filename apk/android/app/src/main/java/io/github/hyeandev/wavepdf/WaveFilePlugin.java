@@ -87,16 +87,49 @@ public class WaveFilePlugin extends Plugin {
         while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
     }
 
+    /**
+     * Write the whole file and make sure it ends where the new data ends. Some storage apps ignore "wt"
+     * (truncate) — saving a smaller PDF over a bigger one then left the old file's tail behind and the PDF
+     * could no longer be opened. So: write through a file descriptor and cut it to the exact length, then check.
+     */
+    private void writeExact(Uri uri, byte[] data) throws Exception {
+        android.content.ContentResolver cr = getContext().getContentResolver();
+        boolean done = false;
+        try (android.os.ParcelFileDescriptor pfd = cr.openFileDescriptor(uri, "rw")) {
+            if (pfd != null) {
+                try (FileOutputStream fo = new FileOutputStream(pfd.getFileDescriptor())) {
+                    java.nio.channels.FileChannel ch = fo.getChannel();
+                    ch.position(0);
+                    java.nio.ByteBuffer buf = java.nio.ByteBuffer.wrap(data);
+                    while (buf.hasRemaining()) ch.write(buf);
+                    ch.truncate(data.length);
+                    ch.force(true);
+                    done = true;
+                }
+            }
+        } catch (Exception e) {
+            done = false; // no random access here (e.g. a cloud provider pipe) → plain stream below
+        }
+        if (!done) {
+            try (OutputStream out = cr.openOutputStream(uri, "wt")) {
+                if (out == null) throw new Exception("no stream");
+                out.write(data);
+            }
+        }
+        // verify the size when the provider tells it
+        try (android.os.ParcelFileDescriptor p = cr.openFileDescriptor(uri, "r")) {
+            long size = p != null ? p.getStatSize() : -1;
+            if (size > data.length) throw new Exception("저장한 파일 끝에 이전 내용이 남았어요 (" + size + " > " + data.length + "). 다른 이름으로 저장해 주세요");
+        } catch (java.io.FileNotFoundException ignore) { }
+    }
+
     /** overwrite the file the PDF was opened from */
     @PluginMethod
     public void save(PluginCall call) {
         try {
             Uri uri = Uri.parse(call.getString("uri"));
             byte[] data = Base64.decode(call.getString("data"), Base64.DEFAULT);
-            try (OutputStream out = getContext().getContentResolver().openOutputStream(uri, "wt")) {
-                if (out == null) throw new Exception("no stream");
-                out.write(data);
-            }
+            writeExact(uri, data);
             call.resolve();
         } catch (Exception e) {
             call.reject("이 파일에는 직접 저장할 수 없어요: " + e.getMessage());
@@ -128,9 +161,11 @@ public class WaveFilePlugin extends Plugin {
             return;
         }
         Uri uri = result.getData().getData();
-        try (InputStream in = new java.io.FileInputStream(pendingSave);
-             OutputStream out = getContext().getContentResolver().openOutputStream(uri, "wt")) {
-            copy(in, out);
+        try {
+            java.io.ByteArrayOutputStream bo = new java.io.ByteArrayOutputStream();
+            try (InputStream in = new java.io.FileInputStream(pendingSave)) { copy(in, bo); }
+            byte[] data = bo.toByteArray();
+            writeExact(uri, data);
             JSObject r = new JSObject();
             r.put("uri", uri.toString());
             r.put("name", displayName(uri));

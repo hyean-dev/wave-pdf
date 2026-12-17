@@ -17,7 +17,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.35.1';
+const APP_VERSION = '1.35.2';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -241,6 +241,7 @@ async function openBytes(bytes, name, source, { target: force } = {}) {
     showDoc();
     persistBase();
     persistState();
+    if (prep.repaired) { S.dirty = true; toast('파일 끝에 남아 있던 이전 내용을 잘라내고 열었어요. 저장하면 정상 파일로 바뀌어요'); }
     if (prep.encrypted) toast(prep.password ? '암호를 풀었어요. 저장할 때 같은 암호로 다시 잠가요' : '보안 설정을 해제한 사본으로 열었어요');
     return true;
   } catch (e) {
