@@ -345,6 +345,63 @@ export async function editPageText(base, pageIndex, box, text) {
   // the words may have used several fonts (PDFs made by browsers split Korean over many small fonts): try each
   const cands = [{ name: g.font, f }];
   for (const h of hits) if (!cands.some((c) => c.name === h.font)) cands.push({ name: h.font, f: h.f });
+  // a subset font only holds the characters the document used: "2025" → "2026" may need a "6" it never had.
+  // Before falling back to our own font, borrow the glyph from the same font elsewhere (another subset of it on
+  // this page or another page), then from a font of the same kind on this page (same family / weight / serif).
+  const baseOf = (fd) => (lookup(ctx, fd?.get?.(N('BaseFont')))?.asString?.() || '').replace(/^\//, '').replace(/^[A-Z]{6}\+/, '');
+  // what the font really is: Hancom / browser PDFs name fonts "CIDFont+F3", so read the embedded font's own name
+  const meta = (fi) => {
+    const base = baseOf(fi.dict), fam = fi.fk?.familyName || base.replace(/[,-]?(Bold|Regular|Medium|Light|Italic|Black|Heavy|SemiBold|ExtraBold|Book)+$/i, '');
+    const all = `${fam} ${fi.fk?.fullName || ''} ${base}`;
+    let weight = fi.fk?.['OS/2']?.usWeightClass;
+    if (!weight) weight = /bold|black|heavy/i.test(all) ? 700 : 400;
+    const serif = !/sans|gothic|dotum|gulim|돋움|굴림|고딕/i.test(all) && /batang|myeong|myungjo|serif|times|garamond|명조|바탕|궁서/i.test(all);
+    return { base, fam: fam.toLowerCase(), weight, serif, symbol: /wingding|webding|symbol|dingbat/i.test(all) };
+  };
+  const om = meta(f);
+  const scoreOf = (fi) => {
+    const m = meta(fi);
+    if (m.symbol) return -1;
+    if (m.base === om.base) return 0;
+    const near = Math.abs(m.weight - om.weight) < 150;
+    if (m.fam === om.fam && near) return 1;
+    if (m.serif === om.serif && near) return 2;
+    return -1;
+  };
+  const extras = [];
+  if (fontsDict instanceof PDFDict) {
+    for (const [k] of fontsDict.entries()) {
+      const name = k.asString().slice(1);
+      if (cands.some((c) => c.name === name)) continue;
+      const fi = await getFont(name);
+      if (!fi || fi.error) continue;
+      const score = scoreOf(fi);
+      if (score >= 0) extras.push({ name, f: fi, score });
+    }
+  }
+  if (!extras.some((e) => e.score === 0)) {
+    // the same font on other pages
+    const seen = new Set();
+    let wk = 1;
+    for (const pg of doc.getPages()) {
+      if (pg === page) continue;
+      const r = pg.node.Resources?.(), fd = r && lookup(ctx, r.get(N('Font')));
+      if (!(fd instanceof PDFDict)) continue;
+      for (const [, v] of fd.entries()) {
+        const d = lookup(ctx, v);
+        if (!(d instanceof PDFDict) || baseOf(d) !== om.base || seen.has(d)) continue;
+        seen.add(d);
+        const fi = await fontInfo(doc, d).catch(() => null);
+        if (!fi) continue;
+        while (fontsDict?.get(N('WaveO' + wk))) wk++;
+        const name = 'WaveO' + wk++;
+        extras.push({ name, f: fi, score: 0.5, ref: v });
+        if (extras.length > 40) break;
+      }
+    }
+  }
+  extras.sort((a, b) => a.score - b.score);
+  cands.push(...extras);
   const segs = [];
   for (const ch of text) {
     let code = null, c = null;
@@ -353,12 +410,24 @@ export async function editPageText(base, pageIndex, box, text) {
     const last = segs[segs.length - 1];
     if (last && last.kind === kind) last.chars.push(code ?? ch); else segs.push({ kind, c, chars: [code ?? ch] });
   }
-  let ours = null, oursName = null;
+  for (const sg of segs) if (sg.c?.ref && !fontsDict.get(N(sg.c.name))) fontsDict.set(N(sg.c.name), sg.c.ref);
+  let ours = null, oursName = null, oursScale = 1;
   if (segs.some((s) => s.kind === 'ours')) {
     const chars = new Set(text);
     let bytes = await loadFontBytes();
     try { bytes = await subsetFont(bytes, chars); } catch {}
     ours = await doc.embedFont(bytes, { subset: false });
+    // our font's letters can stand taller than the document's: size them so the same character is the same height
+    try {
+      const fo = window.fontkit.create(bytes);
+      const ref = [...text, ...(box.orig || '')].find((ch) => /[0-9A-Za-z가-힣]/.test(ch) && cands.some((c) => c.f.fk?.glyphForCodePoint(ch.codePointAt(0))?.id > 0));
+      const rc = ref && cands.find((c) => c.f.fk?.glyphForCodePoint(ref.codePointAt(0))?.id > 0);
+      if (rc) {
+        const h1 = rc.f.fk.glyphForCodePoint(ref.codePointAt(0)).bbox.maxY / rc.f.fk.unitsPerEm;
+        const h2 = fo.glyphForCodePoint(ref.codePointAt(0)).bbox.maxY / fo.unitsPerEm;
+        if (h1 > 0 && h2 > 0) oursScale = Math.min(1.25, Math.max(0.75, h1 / h2));
+      }
+    } catch {}
     let k = 1; while (fontsDict?.get(N('WaveF' + k))) k++;
     oursName = 'WaveF' + k;
     let fd = fontsDict;
@@ -372,7 +441,7 @@ export async function editPageText(base, pageIndex, box, text) {
     let newAdv = 0;
     for (const s of segs) {
       if (s.c) for (const code of s.chars) newAdv += (s.c.f.widthOf(code) * g.fs + g.tc) * th;
-      else newAdv += (ours.widthOfTextAtSize(s.chars.join(''), g.fs) + g.tc * s.chars.length) * th;
+      else newAdv += (ours.widthOfTextAtSize(s.chars.join(''), g.fs * oursScale) + g.tc * s.chars.length) * th;
     }
     const oldAdv = hits.reduce((t, h) => t + h.adv, 0);
     startTm = mul([1, 0, 0, 1, oldAdv - newAdv, 0], first.tm);
@@ -384,7 +453,7 @@ export async function editPageText(base, pageIndex, box, text) {
   block += ` BT ${fmt(g.tc)} Tc ${fmt(g.tw)} Tw ${fmt(g.tz)} Tz ${fmt(g.ts)} Ts ${g.tr} Tr ${startTm.map(fmt).join(' ')} Tm`;
   for (const s of segs) {
     if (s.c) block += ` /${s.c.name} ${fmt(g.fs)} Tf ${hexStr(s.chars.join(''))} Tj`;
-    else block += ` /${oursName} ${fmt(g.fs)} Tf ${ours.encodeText(s.chars.join('')).toString()} Tj`;
+    else block += ` /${oursName} ${fmt(g.fs * oursScale)} Tf ${ours.encodeText(s.chars.join('')).toString()} Tj`;
   }
   block += ' ET Q\n';
   // wrap the original content in q … Q so our block starts from the page's own default state
