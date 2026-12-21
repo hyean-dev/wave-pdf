@@ -18,6 +18,15 @@ export async function openPageEditor(hooks, { mergeNow = false } = {}) {
   let dirty = false;
 
   const grid = el('div', { class: 'pe-grid' });
+  // pages of the other open tabs: drag one (or tap ＋) to copy it in
+  const others = hooks.otherTabs?.() || [];
+  const tabDocs = {};   // tab id -> merged key
+  const sideList = el('div', { class: 'pe-side-list' });
+  const sideSel = el('select', { class: 'pe-side-sel' }, ...others.map((t) => el('option', { value: t.id }, t.name)));
+  const side = el('aside', { class: 'pe-side', hidden: !others.length },
+    el('div', { class: 'pe-side-head' }, el('span', {}, '다른 탭'), sideSel),
+    el('div', { class: 'pe-side-hint' }, '끌어서 원하는 자리에 놓거나 ＋로 추가'),
+    sideList);
   const count = el('span', { class: 'pe-count' });
   const root = el('div', { class: 'pe' },
     el('header', { class: 'pe-head' },
@@ -25,14 +34,15 @@ export async function openPageEditor(hooks, { mergeNow = false } = {}) {
       el('div', { class: 'pe-title' }, '페이지 편집'), count,
       el('button', { class: 'btn small', onclick: () => { if (sel.size === items.length) sel.clear(); else items.forEach((it) => sel.add(it.key)); refreshSel(); } }, '전체선택'),
       el('button', { class: 'btn small primary', onclick: () => close(true) }, '적용')),
-    grid,
+    el('div', { class: 'pe-body' }, grid, side),
     el('footer', { class: 'pe-foot' },
       btn('rotL', '왼쪽 회전', () => rotate(-90)),
       btn('rotR', '오른쪽 회전', () => rotate(90)),
       btn('trash', '삭제', del),
       btn('extract', '추출', extract),
       btn('merge', 'PDF 추가', addPdf),
-      btn('filePlus', '빈 페이지', addBlank)));
+      btn('filePlus', '빈 페이지', addBlank),
+      ...(others.length ? [btn('layers', '다른 탭', () => { side.classList.toggle('shut'); })] : [])));
   document.body.append(root);
   document.body.classList.add('pe-open');
 
@@ -124,6 +134,49 @@ export async function openPageEditor(hooks, { mergeNow = false } = {}) {
     } catch (e) { if (e.message !== 'CANCELLED') toast('PDF를 열지 못했어요: ' + e.message); }
     finally { b.close(); }
   }
+  async function tabKey(t) {
+    if (tabDocs[t.id]) return tabDocs[t.id];
+    const key = 't' + t.id + '_' + uid();
+    merged[key] = t.bytes; mergedAnnots[key] = t.annots;
+    for (const [id, src] of Object.entries(t.images || {})) if (!S.images[id]) S.images[id] = src;
+    srcDocs[key] = await pdfjsLib.getDocument({ ...DOC_OPTS, data: t.bytes.slice() }).promise;
+    tabDocs[t.id] = key;
+    return key;
+  }
+  let sideSortable = null;
+  const sideIo = new IntersectionObserver((entries) => {
+    for (const en of entries) if (en.isIntersecting) { sideIo.unobserve(en.target); renderThumb(en.target); }
+  }, { root: sideList, rootMargin: '300px' });
+  async function showTab() {
+    const t = others.find((o) => String(o.id) === sideSel.value) || others[0];
+    if (!t) return;
+    sideList.replaceChildren(el('div', { class: 'pe-side-hint' }, '불러오는 중…'));
+    let key;
+    try { key = await tabKey(t); } catch (e) { sideList.replaceChildren(el('div', { class: 'pe-side-hint' }, '이 탭을 열지 못했어요')); return; }
+    const doc = srcDocs[key];
+    const cards = Array.from({ length: doc.numPages }, (_, i) => {
+      const c = el('div', { class: 'pe-card pe-src', 'data-src': key, 'data-index': i },
+        el('div', { class: 'pe-thumb' }, el('canvas')),
+        el('div', { class: 'pe-num' }, String(i + 1)),
+        el('button', { class: 'pe-add', title: '선택한 페이지 뒤에 추가 (없으면 맨 뒤)', onclick: (e) => { e.stopPropagation(); insertFrom(key, i, insertIndex()); } }, '＋'));
+      c._item = { src: key, index: i, rot: 0 };
+      sideIo.observe(c);
+      return c;
+    });
+    sideList.replaceChildren(...cards);
+    sideSortable?.destroy();
+    sideSortable = window.Sortable?.create(sideList, {
+      group: { name: 'pe', pull: 'clone', put: false }, sort: false, animation: 150, delay: 180, delayOnTouchOnly: true,
+      ghostClass: 'pe-ghost', chosenClass: 'pe-chosen',
+    });
+  }
+  sideSel.addEventListener('change', showTab);
+  function insertFrom(key, index, at) {
+    const it = { key: uid(), src: key, index, rot: 0 };
+    items.splice(at, 0, it);
+    grid.insertBefore(card(it), grid.children[at] || null);
+    relabel(); refreshSel(); dirty = true;
+  }
   function annotsFor(list) {
     return list.map((it) => {
       const src = it.src === 'base' ? S.annots[it.index] : it.src === 'blank' ? [] : mergedAnnots[it.src]?.[it.index];
@@ -157,7 +210,7 @@ export async function openPageEditor(hooks, { mergeNow = false } = {}) {
       } catch (e) { b.close(); toast('적용 실패: ' + e.message); console.error(e); return; }
       b.close();
     }
-    io.disconnect();
+    io.disconnect(); sideIo.disconnect(); sideSortable?.destroy();
     sortable?.destroy();
     for (const [k, d] of Object.entries(srcDocs)) if (k !== 'base') d.destroy();
     root.remove();
@@ -167,14 +220,24 @@ export async function openPageEditor(hooks, { mergeNow = false } = {}) {
 
   renderGrid();
   const sortable = window.Sortable?.create(grid, {
+    group: { name: 'pe', pull: false, put: true },
     animation: 150, delay: 180, delayOnTouchOnly: true, ghostClass: 'pe-ghost', chosenClass: 'pe-chosen',
+    onAdd: (ev) => {
+      // a page dropped in from another tab: swap the dragged copy for a real card at that spot
+      const src = ev.item.dataset.src, index = +ev.item.dataset.index, at = ev.newIndex;
+      // put the original card back in the side list (the copy Sortable left there has no picture or buttons)
+      if (ev.clone?.parentNode) ev.clone.replaceWith(ev.item); else ev.item.remove();
+      if (src) { insertFrom(src, index, at); toast(`${at + 1}번째 자리에 넣었어요`); }
+    },
     onEnd: (ev) => {
+      if (ev.from !== grid) return;
       if (ev.oldIndex === ev.newIndex) return;
       const [m] = items.splice(ev.oldIndex, 1);
       items.splice(ev.newIndex, 0, m);
       relabel(); dirty = true;
     },
   });
+  if (others.length) showTab();
   if (mergeNow) addPdf();
   void modal; void emit;
 }

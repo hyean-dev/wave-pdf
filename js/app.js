@@ -17,7 +17,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.35.3';
+const APP_VERSION = '1.36.0';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -874,6 +874,11 @@ function pageEditor(mergeNow = false) {
   AN.setTool('hand'); selectTool('hand');
   openPageEditor({
     pickPdf: pickPdfAny,
+    // other open tabs, so their pages can be dragged in
+    otherTabs: () => tabs.filter((t) => t !== activeTab && stOf(t).baseBytes).map((t) => {
+      const st = stOf(t);
+      return { id: t.id, name: st.fileName || '문서', bytes: st.baseBytes, annots: st.annots || [], images: st.images || {} };
+    }),
     askPassword,
     collectForms: () => VW.collectFormValues(),
     exportBytes: exportTo,
