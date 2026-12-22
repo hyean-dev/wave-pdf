@@ -17,7 +17,7 @@ import * as NV from './native.js';
 if (window.__waveGate) await window.__waveGate;
 
 
-const APP_VERSION = '1.36.2';
+const APP_VERSION = '1.37.0';
 const container = $('#viewerContainer');
 
 // ---------------- icons ----------------
@@ -1641,6 +1641,7 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 window.addEventListener('dragover', (e) => { e.preventDefault(); });
 window.addEventListener('drop', async (e) => {
   e.preventDefault();
+  if (e.dataTransfer?.types.includes('application/x-wave-pages')) { toast('이 창에서도 페이지 편집을 연 다음 끌어다 놓아 주세요'); return; }
   const files = [...(e.dataTransfer?.files || [])];
   const pdfs = files.filter(isPdfFile);
   if (pdfs.length) openLocalFiles(pdfs.map((file) => ({ file })));

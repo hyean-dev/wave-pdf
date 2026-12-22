@@ -5,6 +5,10 @@ import { pdfjsLib, DOC_OPTS } from './viewer.js';
 import { applyPageEdits, buildPdf, prepare } from './pdfio.js';
 
 let open = false;
+// page editors in different windows hand pages to each other over this channel (the drag itself only carries an id)
+const PAGE_TYPE = 'application/x-wave-pages';
+const bus = 'BroadcastChannel' in window ? new BroadcastChannel('wave-pages') : null;
+const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
 
 /** hooks: {pickPdf: () => Promise<{bytes,name}|null>, commitBase: async (newBase, newAnnots), exportBytes(bytes,name), askPassword} */
 export async function openPageEditor(hooks, { mergeNow = false } = {}) {
@@ -26,7 +30,7 @@ export async function openPageEditor(hooks, { mergeNow = false } = {}) {
   const side = el('aside', { class: 'pe-side' },
     el('div', { class: 'pe-side-head' }, el('span', {}, '다른 문서에서 가져오기'), sideSel,
       el('button', { class: 'btn small', onclick: () => pickSource() }, 'PDF 파일 열기')),
-    el('div', { class: 'pe-side-hint' }, others.length ? '페이지를 끌어서 원하는 자리에 놓거나 ＋로 추가' : '열린 다른 탭이 없어요. 다른 PDF를 탭으로 열거나 위 버튼으로 파일을 고르면 여기 페이지가 나와요'),
+    el('div', { class: 'pe-side-hint' }, others.length ? '페이지를 끌어서 원하는 자리에 놓거나 ＋로 추가' : '폴더의 PDF 파일이나 다른 창의 페이지 편집 화면에서 페이지를 끌어다 놓아도 돼요'),
     sideList);
   sideSel.hidden = !others.length;
   const count = el('span', { class: 'pe-count' });
@@ -117,25 +121,125 @@ export async function openPageEditor(hooks, { mergeNow = false } = {}) {
     grid.insertBefore(card(it), grid.children[at] || null);
     relabel(); refreshSel(); dirty = true;
   }
-  async function addPdf() {
-    const f = await hooks.pickPdf();
-    if (!f) return;
-    const b = busy('PDF 불러오는 중…');
+  /** put every page of an already prepared document in at position `at` */
+  async function insertDoc(bytes, annots, at) {
+    const key = 'm' + uid();
+    merged[key] = bytes; mergedAnnots[key] = annots;
+    srcDocs[key] = await pdfjsLib.getDocument({ ...DOC_OPTS, data: bytes.slice() }).promise;
+    const add = Array.from({ length: srcDocs[key].numPages }, (_, i) => ({ key: uid(), src: key, index: i, rot: 0 }));
+    items.splice(at, 0, ...add);
+    const ref = grid.children[at] || null;
+    for (const it of add) grid.insertBefore(card(it), ref);
+    relabel(); refreshSel(); dirty = true;
+    return add.length;
+  }
+  async function addFile(f, at) {
+    let b = busy('PDF 불러오는 중…');
     try {
       const prep = await prepare(f.bytes, (m) => { b.close(); return hooks.askPassword(m); });
-      const key = 'm' + uid();
-      merged[key] = prep.base; mergedAnnots[key] = prep.annots;
-      srcDocs[key] = await pdfjsLib.getDocument({ ...DOC_OPTS, data: prep.base.slice() }).promise;
-      const at = insertIndex();
-      const add = Array.from({ length: srcDocs[key].numPages }, (_, i) => ({ key: uid(), src: key, index: i, rot: 0 }));
-      items.splice(at, 0, ...add);
-      const ref = grid.children[at] || null;
-      for (const it of add) grid.insertBefore(card(it), ref);
-      relabel(); refreshSel(); dirty = true;
-      toast(`${f.name} ${add.length}쪽을 추가했어요`);
-    } catch (e) { if (e.message !== 'CANCELLED') toast('PDF를 열지 못했어요: ' + e.message); }
+      const n = await insertDoc(prep.base, prep.annots, at);
+      toast(`${f.name} ${n}쪽을 추가했어요`);
+      return n;
+    } catch (e) { if (e.message !== 'CANCELLED') toast(`${f.name}을(를) 열지 못했어요: ` + e.message); return 0; }
     finally { b.close(); }
   }
+  async function addPdf() {
+    const f = await hooks.pickPdf();
+    if (f) await addFile(f, insertIndex());
+  }
+
+  // ---- dropping in from outside: PDF files from a folder, or pages from another window's page editor ----
+  let dragging = false;   // a drag that started in this window (Sortable handles those)
+  let leftWindow = false; // …and is now outside of it
+  let outgoing = null;    // { id, list } pages being dragged out of this window
+  const outside = (e) => !dragging && [...(e.dataTransfer?.types || [])].some((t) => t === 'Files' || t === PAGE_TYPE);
+  function dropIndex(e) {
+    const cards = [...grid.children];
+    if (!grid.contains(e.target)) return cards.length;
+    for (let i = 0; i < cards.length; i++) {
+      const r = cards[i].getBoundingClientRect();
+      if (e.clientY < r.top || (e.clientY <= r.bottom && e.clientX < r.left + r.width / 2)) return i;
+    }
+    return cards.length;
+  }
+  function markDrop(at) {
+    for (const c of grid.querySelectorAll('.pe-before, .pe-after')) c.classList.remove('pe-before', 'pe-after');
+    if (at == null) return;
+    if (grid.children[at]) grid.children[at].classList.add('pe-before');
+    else grid.lastElementChild?.classList.add('pe-after');
+  }
+  const onLeave = (e) => { if (!e.relatedTarget) { leftWindow = true; markDrop(null); } };
+  const onOver = () => { leftWindow = false; };
+  document.addEventListener('dragleave', onLeave);
+  document.addEventListener('dragover', onOver, true);
+  root.addEventListener('dragenter', (e) => { if (outside(e)) e.preventDefault(); });
+  root.addEventListener('dragover', (e) => {
+    if (!outside(e)) return;
+    e.preventDefault();
+    e.dataTransfer.dropEffect = e.dataTransfer.types.includes(PAGE_TYPE) ? 'move' : 'copy';
+    markDrop(dropIndex(e));
+  });
+  root.addEventListener('drop', async (e) => {
+    e.preventDefault(); e.stopPropagation(); // never let the main window open it as a tab behind the editor
+    markDrop(null);
+    if (!outside(e)) return;
+    let at = dropIndex(e);
+    const id = e.dataTransfer.getData(PAGE_TYPE);
+    const files = [...e.dataTransfer.files];
+    if (id) { await receivePages(id, at); return; }
+    const pdfs = files.filter(isPdf);
+    if (!pdfs.length) { toast('PDF 파일만 넣을 수 있어요'); return; }
+    for (const f of pdfs) {
+      let bytes;
+      try { bytes = new Uint8Array(await f.arrayBuffer()); } catch { toast(`${f.name}을(를) 읽지 못했어요`); continue; }
+      at += await addFile({ bytes, name: f.name }, at);
+    }
+  });
+  async function receivePages(id, at) {
+    const b = busy('페이지 가져오는 중…');
+    try {
+      const d = await new Promise((res, rej) => {
+        const done = (fn, v) => { clearTimeout(tm); bus.removeEventListener('message', on); fn(v); };
+        const on = ({ data: m }) => { if (m?.type === 'pages' && m.id === id) m.error ? done(rej, new Error(m.error)) : done(res, m); };
+        const tm = setTimeout(() => done(rej, new Error('보낸 창에서 응답이 없어요')), 60000);
+        bus.addEventListener('message', on);
+        bus.postMessage({ type: 'get', id });
+      });
+      for (const [k, v] of Object.entries(d.images)) if (!S.images[k]) S.images[k] = v;
+      const n = await insertDoc(d.bytes, d.annots, at);
+      toast(`다른 창의 ${n}쪽을 ${at + 1}번째 자리에 넣었어요`);
+    } catch (e) { toast('페이지를 가져오지 못했어요: ' + e.message); }
+    finally { b.close(); }
+  }
+  async function pagesPdf(list) {
+    const forms = await hooks.collectForms();
+    const base0 = forms.length ? await buildPdf({ base: S.baseBytes, annots: [], forms }) : S.baseBytes;
+    return applyPageEdits(base0, list, merged);
+  }
+  // another window took pages from here → send just those pages
+  const onAsk = async ({ data: m }) => {
+    if (m?.type !== 'get' || outgoing?.id !== m.id) return;
+    const { id, list } = outgoing;
+    try {
+      const annots = annotsFor(list), images = {};
+      for (const a of annots.flat()) if (a.img && S.images[a.img]) images[a.img] = S.images[a.img];
+      bus.postMessage({ type: 'pages', id, bytes: await pagesPdf(list), annots, images });
+    } catch (e) { bus.postMessage({ type: 'pages', id, error: e.message }); }
+  };
+  bus?.addEventListener('message', onAsk);
+  /** Sortable: called when a drag starts. A selected page takes the other selected pages along. */
+  function setDragData(dt, c) {
+    let list;
+    if (c.dataset.all) list = Array.from({ length: srcDocs[c.dataset.src].numPages }, (_, i) => ({ src: c.dataset.src, index: i, rot: 0 }));
+    else if (c.dataset.src) list = [{ src: c.dataset.src, index: +c.dataset.index, rot: 0 }];
+    else list = sel.has(c.dataset.key) ? selected() : [c._item];
+    outgoing = { id: uid() + uid(), list: list.map((it) => ({ ...it })) };
+    dt.setData(PAGE_TYPE, outgoing.id);
+  }
+  const dragOpts = {
+    setData: setDragData,
+    onStart: () => { dragging = true; leftWindow = false; },
+  };
   async function tabKey(t) {
     if (tabDocs[t.id]) return tabDocs[t.id];
     const key = 't' + t.id + '_' + uid();
@@ -176,6 +280,7 @@ export async function openPageEditor(hooks, { mergeNow = false } = {}) {
     sideList.replaceChildren(all, ...cards);
     sideSortable?.destroy();
     sideSortable = window.Sortable?.create(sideList, {
+      ...dragOpts, onEnd: () => { dragging = false; },
       group: { name: 'pe', pull: 'clone', put: false }, sort: false, animation: 150, delay: 180, delayOnTouchOnly: true,
       ghostClass: 'pe-ghost', chosenClass: 'pe-chosen',
     });
@@ -221,9 +326,7 @@ export async function openPageEditor(hooks, { mergeNow = false } = {}) {
     const list = selected();
     const b = busy('추출하는 중…');
     try {
-      const forms = await hooks.collectForms();
-      const base0 = forms.length ? await buildPdf({ base: S.baseBytes, annots: [], forms }) : S.baseBytes;
-      const part = await applyPageEdits(base0, list, merged);
+      const part = await pagesPdf(list);
       const bytes = await buildPdf({ base: part, annots: annotsFor(list), images: S.images });
       b.close();
       await hooks.exportBytes(bytes, `${(S.fileName || 'document').replace(/\.pdf$/i, '')}_추출.pdf`);
@@ -243,6 +346,9 @@ export async function openPageEditor(hooks, { mergeNow = false } = {}) {
       } catch (e) { b.close(); toast('적용 실패: ' + e.message); console.error(e); return; }
       b.close();
     }
+    document.removeEventListener('dragleave', onLeave);
+    document.removeEventListener('dragover', onOver, true);
+    bus?.removeEventListener('message', onAsk);
     io.disconnect(); sideIo.disconnect(); sideSortable?.destroy();
     sortable?.destroy();
     for (const [k, d] of Object.entries(srcDocs)) if (k !== 'base') d.destroy();
@@ -253,6 +359,7 @@ export async function openPageEditor(hooks, { mergeNow = false } = {}) {
 
   renderGrid();
   const sortable = window.Sortable?.create(grid, {
+    ...dragOpts,
     group: { name: 'pe', pull: false, put: true },
     animation: 150, delay: 180, delayOnTouchOnly: true, ghostClass: 'pe-ghost', chosenClass: 'pe-chosen',
     onAdd: (ev) => {
@@ -260,12 +367,18 @@ export async function openPageEditor(hooks, { mergeNow = false } = {}) {
       const src = ev.item.dataset.src, index = +ev.item.dataset.index, at = ev.newIndex;
       // put the original card back in the side list (the copy Sortable left there has no picture or buttons)
       if (ev.clone?.parentNode) ev.clone.replaceWith(ev.item); else ev.item.remove();
+      if (leftWindow) return; // let go outside this window
       if (src && ev.item.dataset.all) insertAll(src, at);
       else if (src) { insertFrom(src, index, at); toast(`${at + 1}번째 자리에 넣었어요`); }
     },
     onEnd: (ev) => {
-      if (ev.from !== grid) return;
-      if (ev.oldIndex === ev.newIndex) return;
+      dragging = false;
+      if (ev.from !== grid || ev.oldIndex === ev.newIndex) return;
+      if (leftWindow) { // dragged out to another window: this document keeps its order
+        ev.item.remove();
+        grid.insertBefore(ev.item, grid.children[ev.oldIndex] || null);
+        return;
+      }
       const [m] = items.splice(ev.oldIndex, 1);
       items.splice(ev.newIndex, 0, m);
       relabel(); dirty = true;
