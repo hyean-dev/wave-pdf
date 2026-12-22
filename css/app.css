@@ -648,3 +648,7 @@ body.view-dark .pe-side { background: var(--panel); color: var(--text); }
   .pe-side { width: auto; height: 190px; border-left: none; border-top: 1px solid var(--line); }
   .pe-side-list { grid-template-columns: none; grid-auto-flow: column; grid-auto-columns: 96px; overflow-x: auto; overflow-y: hidden; }
 }
+.pe-all { padding-bottom: 6px; border-bottom: 1px dashed var(--line); }
+.pe-all .pe-thumb { box-shadow: 4px 4px 0 #cfd8e3, 8px 8px 0 #e3e9f0; }
+.pe-all-badge { position: absolute; left: 6px; top: 6px; background: rgba(15,23,42,.75); color: #fff; font-size: 11px; padding: 2px 6px; border-radius: 6px; }
+.pe-all .pe-num { font-weight: 600; }

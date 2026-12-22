@@ -23,10 +23,12 @@ export async function openPageEditor(hooks, { mergeNow = false } = {}) {
   const tabDocs = {};   // tab id -> merged key
   const sideList = el('div', { class: 'pe-side-list' });
   const sideSel = el('select', { class: 'pe-side-sel' }, ...others.map((t) => el('option', { value: t.id }, t.name)));
-  const side = el('aside', { class: 'pe-side', hidden: !others.length },
-    el('div', { class: 'pe-side-head' }, el('span', {}, '다른 탭'), sideSel),
-    el('div', { class: 'pe-side-hint' }, '끌어서 원하는 자리에 놓거나 ＋로 추가'),
+  const side = el('aside', { class: 'pe-side' },
+    el('div', { class: 'pe-side-head' }, el('span', {}, '다른 문서에서 가져오기'), sideSel,
+      el('button', { class: 'btn small', onclick: () => pickSource() }, 'PDF 파일 열기')),
+    el('div', { class: 'pe-side-hint' }, others.length ? '페이지를 끌어서 원하는 자리에 놓거나 ＋로 추가' : '열린 다른 탭이 없어요. 다른 PDF를 탭으로 열거나 위 버튼으로 파일을 고르면 여기 페이지가 나와요'),
     sideList);
+  sideSel.hidden = !others.length;
   const count = el('span', { class: 'pe-count' });
   const root = el('div', { class: 'pe' },
     el('header', { class: 'pe-head' },
@@ -42,7 +44,7 @@ export async function openPageEditor(hooks, { mergeNow = false } = {}) {
       btn('extract', '추출', extract),
       btn('merge', 'PDF 추가', addPdf),
       btn('filePlus', '빈 페이지', addBlank),
-      ...(others.length ? [btn('layers', '다른 탭', () => { side.classList.toggle('shut'); })] : [])));
+      btn('layers', '다른 문서', () => { side.classList.toggle('shut'); })));
   document.body.append(root);
   document.body.classList.add('pe-open');
 
@@ -163,7 +165,15 @@ export async function openPageEditor(hooks, { mergeNow = false } = {}) {
       sideIo.observe(c);
       return c;
     });
-    sideList.replaceChildren(...cards);
+    // the whole document as one card: drag it in (or ＋) to put every page at that spot
+    const all = el('div', { class: 'pe-card pe-src pe-all', 'data-src': key, 'data-all': '1', 'data-index': 0 },
+      el('div', { class: 'pe-thumb' }, el('canvas')),
+      el('div', { class: 'pe-all-badge' }, `전체 ${doc.numPages}쪽`),
+      el('div', { class: 'pe-num' }, '문서 통째로'),
+      el('button', { class: 'pe-add', title: '전체를 선택한 페이지 뒤에 추가 (없으면 맨 뒤)', onclick: (e) => { e.stopPropagation(); insertAll(key, insertIndex()); } }, '＋'));
+    all._item = { src: key, index: 0, rot: 0 };
+    sideIo.observe(all);
+    sideList.replaceChildren(all, ...cards);
     sideSortable?.destroy();
     sideSortable = window.Sortable?.create(sideList, {
       group: { name: 'pe', pull: 'clone', put: false }, sort: false, animation: 150, delay: 180, delayOnTouchOnly: true,
@@ -171,6 +181,29 @@ export async function openPageEditor(hooks, { mergeNow = false } = {}) {
     });
   }
   sideSel.addEventListener('change', showTab);
+  async function pickSource() {
+    const f = await hooks.pickPdf();
+    if (!f) return;
+    const b = busy('PDF 불러오는 중…');
+    try {
+      const prep = await prepare(f.bytes, (m) => { b.close(); return hooks.askPassword(m); });
+      const t = { id: 'f' + uid(), name: f.name, bytes: prep.base, annots: prep.annots, images: {} };
+      others.push(t);
+      sideSel.append(el('option', { value: t.id }, t.name));
+      sideSel.hidden = false; sideSel.value = t.id;
+      side.querySelector('.pe-side-hint').textContent = '페이지를 끌어서 원하는 자리에 놓거나 ＋로 추가';
+      await showTab();
+    } catch (e) { if (e.message !== 'CANCELLED') toast('PDF를 열지 못했어요: ' + e.message); }
+    finally { b.close(); }
+  }
+  function insertAll(key, at) {
+    const n = srcDocs[key].numPages, add = Array.from({ length: n }, (_, i) => ({ key: uid(), src: key, index: i, rot: 0 }));
+    items.splice(at, 0, ...add);
+    const ref = grid.children[at] || null;
+    for (const it of add) grid.insertBefore(card(it), ref);
+    relabel(); refreshSel(); dirty = true;
+    toast(`${n}쪽을 ${at + 1}번째 자리부터 넣었어요`);
+  }
   function insertFrom(key, index, at) {
     const it = { key: uid(), src: key, index, rot: 0 };
     items.splice(at, 0, it);
@@ -227,7 +260,8 @@ export async function openPageEditor(hooks, { mergeNow = false } = {}) {
       const src = ev.item.dataset.src, index = +ev.item.dataset.index, at = ev.newIndex;
       // put the original card back in the side list (the copy Sortable left there has no picture or buttons)
       if (ev.clone?.parentNode) ev.clone.replaceWith(ev.item); else ev.item.remove();
-      if (src) { insertFrom(src, index, at); toast(`${at + 1}번째 자리에 넣었어요`); }
+      if (src && ev.item.dataset.all) insertAll(src, at);
+      else if (src) { insertFrom(src, index, at); toast(`${at + 1}번째 자리에 넣었어요`); }
     },
     onEnd: (ev) => {
       if (ev.from !== grid) return;
