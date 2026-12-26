@@ -72,6 +72,8 @@ body.panel-open #viewerContainer { left: 300px; }
 .pdfViewer .page .loadingIcon { display: none; }
 
 #viewerContainer.tool-draw { touch-action: none; }
+/* tools that only need a tap: dragging a finger still scrolls the document */
+#viewerContainer.tool-draw:is([data-tool="stamp"], [data-tool="freetext"], [data-tool="textfix"], [data-tool="note"], [data-tool="sign"]) { touch-action: pan-x pan-y; }
 #viewerContainer.grabbing, #viewerContainer.grabbing * { cursor: grabbing !important; }
 #viewerContainer.tool-draw .textLayer,
 #viewerContainer.tool-draw .annotationLayer { pointer-events: none !important; user-select: none; -webkit-user-select: none; }
